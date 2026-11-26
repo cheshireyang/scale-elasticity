@@ -1,0 +1,809 @@
+\documentclass[10pt]{article}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,multirow,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\JS}{\mathrm{JS}}
+\newcommand{\TV}{\mathrm{TV}}
+\newcommand{\Eband}{E_{\mathrm{band}}}
+\newcommand{\Efine}{E_{\mathrm{fine}}}
+\newcommand{\Ecoarse}{E_{\mathrm{coarse}}}
+\newcommand{\kint}{\kappa_{\mathrm{int}}}
+\newcommand{\kgrad}{\kappa_{\mathrm{grad}}}
+\newcommand{\Fint}{F_{\mathrm{int}}}
+\newcommand{\Fgrad}{F_{\mathrm{grad}}}
+\newcommand{\dflip}{\mathrm{dflip}_{\mathrm{fine}}}
+
+\title{\textbf{Scale Elasticity: Interventional Measurement,\\Multi-Band Trade-Offs, and Empirical Diagnosis\\of Adaptive Focusing in Neural Networks}}
+
+\author{
+  \textbf{Dekun Yang}\\[2pt]
+  Zhejiang University\\
+  \texttt{pauliyangwork@gmail.com}\\
+  {\small ORCID: \href{https://orcid.org/0009-0002-3496-3596}{0009-0002-3496-3596}}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Why do neural networks with high in-distribution (ID) accuracy degrade unevenly under distribution shifts that obscure either fine detail or coarse structure? Prior work characterizes classifiers mainly through \emph{static}, dataset-averaged preferences---such as texture--shape bias, effective receptive fields, or average spectral reliance. We study a complementary dynamic property: \textbf{scale elasticity}, the capacity of a model to evacuate degraded spatial or contextual scales and reallocate reliance onto surviving scales per sample. We formalize scale elasticity via a label-free, architecture-agnostic \emph{interventional scale lens} based on orthogonal band transplants and prove three theoretical results: (i) in a multi-band Gaussian model ($S\ge 2$ orthogonal bands), every fixed-focus linear classifier incurs a strictly positive minimax excess risk across opposing $m$-band corruptions ($+14.3$ pp for $S=2$ and up to $+20.3$ pp for $S=6$), whereas elastic energy gating simultaneously reaches the per-condition Bayes floor across all $\binom{S}{m}$ shifts---even without knowing the corruption variance $\tau^2$ or noise scale $\sigma^2$; and (ii) first-order gradient scale attribution measures only radial amplitude sensitivity and can report zero focus error while predictions remain entirely controlled by nuisance bands. Empirically, we audit \textbf{404 models spanning four pillars}. First, across 160 controlled five-seed runs (CNN, ViT, MLP-Mixer, SSM), ERM collapses into architecture-dependent fixed-focus shortcuts, and gradient-focus regularization inflates gradient tracking while worsening interventional tracking and OOD accuracy; crucially, we also delineate a boundary failure mode: unsupervised band interventions solve degraded-scale shifts (\texttt{OOD-Clean}) but do \emph{not} resolve clean high-correlation cue conflict (\texttt{Conflict}). Second, across \textbf{114 pretrained ImageNet models} ($N=85$ cross-architecture \texttt{timm} cohort; $N=29$ fixed-architecture ResNet-50 zoo), our pre-specified primary metric $\Eband$ predicts OOD generalization after controlling for ImageNet-1K accuracy---surviving full 84-test matrix Benjamini--Hochberg FDR corrections across all seven Cohort~A benchmarks including strictly non-noise shifts (non-noise composite $r=+0.45, p=1.8\times 10^{-5}$; fixed-architecture 19-corruption ImageNet-C $r=+0.63, p=3.5\times 10^{-4}$, rising to $r=+0.78$ when excluding frozen SSL linear probes), adding significant 1-df variance over ID + Geirhos shape bias on fixed-architecture ImageNet-C, and remaining basis-invariant between FFT octaves and Haar wavelets ($r=0.933, \rho=0.944$) and probe-convergent ($n=256$ vs.\ $1{,}000$: $r=0.994$), whereas static focus metrics and gradient elasticity fail. Third, across \textbf{125 causal intervention models}---89 CIFAR-10 models (including standard 100-epoch WideResNet-40-2, PreAct ResNet-18, ViT, Mixer, and SSM) and 36 $224\times 224$ ImageNet-20 models evaluated on \textbf{official 15-corruption Hendrycks \texttt{imagecorruptions}}---we use multi-band training (\texttt{Band-CE} [$\lambda=0$] and \texttt{SET} [$\lambda>0$]) as causal probes alongside spatial (\texttt{Noise}, \texttt{AugMix}) and frequency-domain (\texttt{APR-P}, \texttt{AFA}) baselines. We show candidly that $\lambda=0$ (\texttt{Band-CE}) generally matches or outperforms $\lambda>0$ (\texttt{SET}) on natural images due to asymmetric band information ceilings, and that while standalone pixel/narrowband augmentations (\texttt{AugMix}, \texttt{AFA}) remain stronger on standalone $32\times 32$ CIFAR-10-C, they remain fixed-focus lenses ($\kint\le 0.14$) vulnerable to full-octave loss; band interventions uniquely induce elastic refocusing ($\kint=0.39$--$0.66$), achieve the highest official $224\times 224$ ImageNet-C Blur accuracy across all nine methods ($75.8\%$ ResNet-50; $88.3\%$ DeiT-Small), and compose orthogonally with \texttt{AugMix}. Fourth, applying the same lens to context-distance spans across five language models (135M--7B, 2,400 prompts) shows monotonic scale emergence ($\kappa=+0.009\to +0.957$) and, on a strictly non-tautological distractor-injection test restricted to clean-correct prompts, predicts downstream failure up to $0.710$ AUROC ($p=3.4\times 10^{-14}$).
+\end{abstract}
+
+% ==============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Visual recognition and sequential reasoning require integrating information whose characteristic scale varies across inputs. A distant silhouette is identifiable primarily from low-frequency outline, whereas a camouflaged texture depends on fine high-frequency detail; in long-context text, decisive evidence may sit a few tokens or hundreds of records before the query. Adaptive recognition requires shifting reliance onto whichever scale remains informative when another scale is obscured by blur, noise, or distractors.
+
+Prior work on neural network scale behavior has focused predominantly on \emph{static, dataset-averaged biases}: texture versus shape bias \citep{geirhos2019imagenet,brendel2019bagnet}, spectral bias \citep{rahaman2019spectral,yin2019fourier}, frequency shortcuts \citep{wang2023frequency,wang2025shortcuts}, effective receptive fields \citep{luo2016erf}, and average attention distance in Vision Transformers \citep{dosovitskiy2021vit,raghu2021vit}. Yet large-scale audits holding architecture fixed across diverse ResNet-50 training recipes found that static perceptual and spectral biases alone do not consistently explain generalization across distribution shifts \citep{gavrikov2024can}. Moreover, shifting a model's static preference toward coarse features---for example via Gaussian noise augmentation---improves additive-noise robustness at the cost of blur or high-frequency detail \citep{yin2019fourier}.
+
+This paper develops and tests a unifying diagnostic hypothesis: \textbf{OOD fragility is governed not only by \emph{where} a model's average focus sits, but by whether its focus is \emph{elastic}---capable of evacuating corrupted scales and tracking the informative scale $s^*(x)$ per sample.} When a classifier acts as a \emph{rigid (fixed-focus) lens}, shifts that degrade its preferred band force it to propagate noise from that band rather than reallocating reliance to intact bands.
+
+Testing this hypothesis requires solving a measurement problem. Multiscale attribution methods such as CartoonX \citep{kolek2022cartoonx} and WAM \citep{kasmi2025wam} localize gradient or wavelet scores per sample, suggesting first-order band gradients $E_s^{\mathrm{grad}}(x) = |\langle \nabla_{x_s} L(x), x_s\rangle|$ as a natural focus measure. Consistent with impossibility results for linear attributions \citep{bilodeau2024impossibility} and saliency sanity checks \citep{adebayo2018sanity}, we prove that this gradient score tests only \emph{radial amplitude rescaling} and is blind to content swaps within a band subspace (Proposition~\ref{prop:radial}). Directly regularizing gradient focus during training produces a sharp dissociation: gradient scores increase substantially while true behavioral reliance on nuisance bands persists or worsens.
+
+We therefore introduce a label-free, architecture-agnostic \textbf{interventional scale lens} based on orthogonal band transplants, yielding per-sample focus $\mu(x)$, tracking gain $\kappa$, focus error $F$, local--global consistency $C$, and \textbf{scale elasticity} $E_{\mathcal{K}}$---the fraction of reliance that evacuates a band subset $\mathcal{K}$ when $\mathcal{K}$ is replaced by energy-matched band-limited noise. Our contributions center on \emph{interventional measurement, theoretical trade-offs, and large-scale empirical diagnosis}, using multi-band training (\texttt{Band-CE} [$\lambda=0$] and \texttt{SET} [$\lambda>0$]) as causal probes rather than claiming a universally dominant standalone augmentation:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Multi-Band Minimax Theory and Attribution Blindness (Section~\ref{sec:method}):} We prove an exact deterministic worst-case lower bound showing that every fixed-focus linear classifier incurs strictly positive minimax excess risk across opposing $m$-band corruptions for arbitrary $S\ge 2$ bands, whereas elastic energy gating simultaneously achieves per-condition Bayes optimality across all $\binom{S}{m}$ shifts---even under $\tau$-agnostic clean-calibrated and $(\sigma,\tau)$-agnostic relative gating (Theorem~\ref{thm:pareto}, Corollary~\ref{cor:sband}, Proposition~\ref{prop:calfree}). We also prove exact radial blindness and off-support indistinguishability of gradient scale attribution (Propositions~\ref{prop:radial}--\ref{prop:offsupport}).
+  \item \textbf{Controlled Multi-Architecture Discovery and Boundary Conditions (Section~\ref{sec:pillar1}):} Across 160 five-seed runs (CNN, ViT, MLP-Mixer, diagonal SSM), ERM collapses into architecture-specific fixed-focus shortcuts, \texttt{GradFocus} doubles $\kgrad$ while lowering $\kint$ and OOD accuracy, and multi-band training solves degraded-scale shifts (\texttt{OOD-Clean}) while exposing its clear boundary condition on clean cue conflict (\texttt{Conflict}).
+  \item \textbf{Large-Scale Pretrained Diagnosis Across 114 ImageNet Models (Section~\ref{sec:pillar2}):} Across an $N=85$ cross-architecture cohort and an $N=29$ fixed-architecture ResNet-50 zoo \citep{gavrikov2024can}, pre-specified primary $\Eband$ predicts OOD accuracy after controlling for ImageNet-1K accuracy, survives 84-test matrix BH-FDR corrections across all seven Cohort~A benchmarks including strictly non-noise shifts, adds significant 1-df $\Delta R^2$ over ID + Geirhos shape bias on fixed-architecture ImageNet-C, is invariant between FFT octaves and Haar wavelets ($r=0.933, \rho=0.944$), and converges by $n=256$ ($r=0.994$ vs.\ $n=1{,}000$), while static ($\mu, H, Z$) and gradient baselines fail. We also diagnose the subgroup mechanism (frozen SSL linear probes and clean focus shifts) explaining why half-spectrum $\Efine$ diverges from omnidirectional $\Eband$ in Cohort~B.
+  \item \textbf{Causal Interventions Across Standard CIFAR-10/10-C and Official $224\times 224$ ImageNet-C (Section~\ref{sec:pillar3}):} Across 89 CIFAR-10 models---including canonical 100-epoch WideResNet-40-2 \citep{zagoruyko2016wrn}, PreAct ResNet-18, ViT, MLP-Mixer, and SSM---and 36 $224\times 224$ real ImageNet-20 models evaluated on \textbf{official 15-corruption Hendrycks \texttt{imagecorruptions}}, we benchmark \texttt{Band-CE} ($\lambda=0$) and \texttt{SET} ($\lambda>0$) directly against spatial (\texttt{Noise}, \texttt{AugMix}) and frequency-domain (\texttt{APR-P} \citealp{chen2021apr}, \texttt{AFA} \citealp{vaish2024afa}) baselines, separating matched-mechanism spectral-cut checks from external OOD benchmarks. We show that $\lambda=0$ (\texttt{Band-CE}) matches or beats $\lambda>0$ on natural images due to asymmetric band information ceilings, that all prior pixel and frequency baselines remain low-$\kappa$ lenses ($\kint\le 0.22$), and that band interventions achieve the highest official $224\times 224$ Blur accuracy across all nine methods while composing productively with \texttt{AugMix}.
+  \item \textbf{Cross-Modal Validation on Language Models (Section~\ref{sec:pillar4}):} Mapping scale to context distance across five LLMs (135M--7B, 2,400 prompts) shows monotonic scale emergence of $\kappa$ ($+0.009\to +0.957$), diagnoses mid-context loss as focus leakage, and---on a strictly non-tautological salient distractor-injection benchmark restricted to clean-correct prompts---predicts downstream failure up to $0.710$ AUROC ($p=3.4\times 10^{-14}$).
+\end{enumerate}
+
+% ==============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Texture, Spectral, and Frequency Shortcuts.}
+Standard ImageNet CNNs favor local texture over global shape \citep{geirhos2019imagenet,brendel2019bagnet}, while Vision Transformers exhibit stronger global integration and robustness to patch shuffling \citep{dosovitskiy2021vit,raghu2021vit,naseer2021intriguing}. In the Fourier domain, neural networks exhibit spectral bias \citep{rahaman2019spectral}, trade off high- and low-frequency robustness under standard augmentations \citep{yin2019fourier}, and exploit class-specific frequency shortcuts even at ImageNet scale \citep{wang2023frequency,wang2025shortcuts,geirhos2020shortcut}. Crucially, \citet{gavrikov2024can} evaluated 48 identically structured ResNet-50 models and demonstrated that static shape and spectral biases alone do not reliably explain generalization across distribution shifts. Our work moves from static model-level preferences to \emph{per-sample dynamic refocusing} (scale elasticity) and directly re-evaluates the \citet{gavrikov2024can} ResNet-50 zoo alongside an 85-model cross-architecture cohort.
+
+\paragraph{Multiscale Attribution vs.\ Interventional Probing.}
+Wavelet-domain explanations such as CartoonX \citep{kolek2022cartoonx} and the Wavelet Attribution Method (WAM, \citealp{kasmi2025wam}) provide multiscale localization across images, audio, and volumetric inputs. However, post-hoc gradient attributions can fail sanity checks \citep{adebayo2018sanity}, and \citet{bilodeau2024impossibility} proved general impossibility theorems showing that complete linear attributions cannot reliably infer counterfactual model behavior. Similarly, constraining input gradients during training \citep{ross2017right} may alter local derivatives without removing finite-amplitude shortcut sensitivity. Whereas WAM and CartoonX serve as multiscale attribution tools, we formulate a falsifiable generalization theory, prove radial blindness of gradient scale focus, and adopt finite-amplitude orthogonal band transplants as an interventional measurement primitive.
+
+\paragraph{OOD Benchmarks and Frequency-Domain Data Augmentations.}
+Evaluating OOD robustness requires controlling for in-distribution accuracy due to strong linear ID--OOD trends \citep{miller2021accuracy} across ImageNet-V2 \citep{recht2019imagenet}, ImageNet-C \citep{hendrycks2019benchmarking}, ImageNet-R \citep{hendrycks2021many}, ImageNet-Sketch \citep{wang2019sketch}, and ImageNet-A \citep{hendrycks2021nae}. Spatial mixing methods with Jensen--Shannon consistency such as AugMix \citep{hendrycks2020augmix}, PixMix \citep{hendrycks2022pixmix}, and max-entropy primitives PRIME \citep{modas2022prime} substantially improve corruption accuracy. In the frequency domain, Amplitude-Phase Recombination (APR, \citealp{chen2021apr}) and FACT \citep{xu2021fact} swap or interpolate global Fourier amplitude spectra while preserving phase across all frequencies, and Auxiliary Fourier-basis Augmentation (AFA, \citealp{vaish2024afa}) injects random planar Fourier waves. These methods modify training data to promote phase reliance or narrowband invariance, but do not formalize or measure per-sample dynamic scale reallocation. Here, we introduce an interventional measurement framework, prove multi-band fixed-focus minimax bounds, and use \texttt{Band-CE} ($\lambda=0$) and \texttt{SET} ($\lambda>0$) as controlled multi-band causal interventions evaluated directly alongside APR, AFA, PRIME, PixMix, and AugMix.
+
+\paragraph{Long-Context Utilization in Language Models.}
+\citet{liu2024lost} documented the U-shaped ``lost in the middle'' accuracy curve in long-context retrieval, where models attend reliably to primacy and recency positions while missing mid-context evidence. We treat token distance from the query as an ordered 1D scale axis and show that the exact same interventional lens and focus error $F(x)$ diagnose scale-dependent emergence, mid-context leakage, and per-example retrieval failure from 135M to 7B parameters.
+
+% ==============================================================================
+\section{Interventional Scale Lens, Elasticity, and Theory}
+\label{sec:method}
+
+\subsection{Orthogonal Multiscale Decomposition}
+For an input image $x \in [0,1]^{C\times H\times W}$, we separate the per-channel DC mean $\bar{x} = \frac{1}{HW}\sum_{u,v} x_{\cdot,u,v}$ and decompose the zero-mean residual into $S$ mutually orthogonal scale bands:
+\begin{equation}
+  x = \bar{x} + \sum_{s=1}^{S} x_s, \qquad \langle x_s, x_{s'}\rangle = 0 \;\; (s \neq s'),
+\end{equation}
+indexed from $s=1$ (finest, most local) to $s=S$ (coarsest, most global). Keeping $\bar{x}$ untouched ensures that band interventions never operate through global brightness or color cast. To verify basis invariance, we instantiate two distinct orthogonal projections $\Pi_s$:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Radial FFT Octave Bands (\texttt{FFT}):} Partitioning nonzero 2D spatial frequencies $\rho = \sqrt{f_u^2 + f_v^2}$ into dyadic annuli $\rho \in [2^{-(s+1)}, 2^{-s})$ cycles/pixel (with $s=1$ covering $\rho \ge 0.25$ and $s=S$ covering $(0, 2^{-S})$), using $S=4$ for $32\times 32$ images and $S=6$ for $224\times 224$ images.
+  \item \textbf{Orthogonal Haar Wavelet Levels (\texttt{Haar}):} Spatially localized multiresolution projections $x_s = A_{s-1}(x-\bar{x}) - A_s(x-\bar{x})$ for $s<S$ and $x_S = A_{S-1}(x-\bar{x})$, where $A_k$ averages within $2^k\times 2^k$ blocks ($2^{S-1}$ divides $H,W$ for both $32$ and $224$).
+\end{itemize}
+
+\subsection{Interventional Scale Lens and Scale Elasticity}
+Let $f(x) \in \Delta^{K-1}$ denote the classifier's predicted class distribution. Given an independent donor input $x'$ from the evaluation distribution, the \emph{band-$s$ transplant} replaces only band $s$ of $x$ with that of $x'$:
+\begin{equation}
+  x^{(s \leftarrow x')} = x - \Pi_s(x) + \Pi_s(x').
+\end{equation}
+Unlike zeroing a band (which creates out-of-manifold spectral holes), transplanting a natural band from $x'$ keeps band-$s$ marginal statistics realistic while breaking statistical alignment with the remaining bands of $x$. We define the \textbf{interventional band reliance} of $f$ on sample $x$ as the expected total-variation output shift:
+\begin{equation}
+  r_s(x) = \E_{x'}\!\left[\frac{1}{2}\big\|f(x) - f(x^{(s\leftarrow x')})\big\|_1\right],
+  \qquad p_s(x) = \frac{r_s(x)}{\sum_{s'=1}^S r_{s'}(x)},
+\end{equation}
+with uniform fallback $1/S$ if the denominator is $\le 10^{-12}$. We also record the label-free top-1 flip indicator $\mathrm{flip}_s(x) = \Pr_{x'}[\arg\max f(x^{(s\leftarrow x')}) \neq \arg\max f(x)]$. Notice that $r_s(x)$, $p_s(x)$, and $\mathrm{flip}_s(x)$ require \emph{no ground-truth labels} and \emph{no gradients}, making the lens uniformly applicable to CNNs, Transformers, Mixers, SSMs, and large language models.
+
+From the normalized lens state $p(x) = (p_1(x),\dots,p_S(x))$, we extract:
+\begin{align}
+  \mu(x) &= \sum_{s=1}^S s\, p_s(x) \;\;\text{(focus)}, &
+  H(x) &= -\sum_{s=1}^S p_s(x)\log p_s(x) \;\;\text{(depth)}, \\
+  Z &= \Var_x[\mu(x)] \;\;\text{(zoom var.)}, &
+  C &= 1 - \E_x\!\left[\frac{\JS\big(f(\tilde{x}_{\mathrm{coarse}}) \,\|\, f(\tilde{x}_{\mathrm{fine}})\big)}{\log 2}\right] \;\;\text{(consistency)}.
+\end{align}
+When each input has a ground-truth informative scale $s^*(x) \in \{1,\dots,S\}$ (in synthetic tasks, single-band natural probes, or LLM span retrieval), we measure \textbf{focus error} $F = \E_x[|\mu(x) - s^*(x)|]$ and \textbf{scale tracking gain}
+\begin{equation}
+  \kappa = \frac{\Cov(\mu(x), s^*(x))}{\Var(s^*(x))},
+\end{equation}
+where $\kappa=0$ indicates a rigid fixed-focus lens and $\kappa=1$ indicates ideal unit-slope adaptive tracking.
+
+\begin{definition}[Scale Elasticity]
+\label{def:elasticity}
+Given a subset of bands $\mathcal{K} \subset \{1,\dots,S\}$, let $\tilde{x}_{\mathcal{K}}$ be formed by replacing each $s\in\mathcal{K}$ with band-limited Gaussian noise matched in per-(image, channel) $L_2$ energy to $\Pi_s(x)$ (scaled by amplitude $\gamma$, default $\gamma=1$). Let $M_{\mathcal{K}} = \E_x\big[\sum_{s\in\mathcal{K}} p_s(\tilde{x}_{\mathcal{K}})\big]$ be the misallocated reliance remaining on the destroyed bands, and let $p^{\mathrm{clean}}_{\mathcal{K}} = \E_x\big[\sum_{s\in\mathcal{K}} p_s(x)\big]$ be the clean baseline reliance. The \textbf{scale elasticity} to destroying $\mathcal{K}$ is
+\begin{equation}
+  E_{\mathcal{K}} = 1 - \frac{M_{\mathcal{K}}}{p^{\mathrm{clean}}_{\mathcal{K}}}.
+\end{equation}
+\end{definition}
+A rigid classifier continues to read noise from $\mathcal{K}$ ($M_{\mathcal{K}} \approx p^{\mathrm{clean}}_{\mathcal{K}}$), yielding $E_{\mathcal{K}} \approx 0$ and high distractor flip rate $\mathrm{dflip}_{\mathcal{K}} = \E_x[\max_{s\in\mathcal{K}}\mathrm{flip}_s(\tilde{x}_{\mathcal{K}})]$. An elastic classifier evacuates $\mathcal{K}$ ($M_{\mathcal{K}} \to 0$), yielding $E_{\mathcal{K}} \to 1$. Throughout our empirical audits, we pre-specify \textbf{mean single-band elasticity} $\Eband = \frac{1}{S}\sum_{s=1}^S E_{\{s\}}$ as the \emph{single primary omnidirectional predictor}, because it treats all scales symmetrically without assuming which half of the spectrum a downstream shift will degrade. Alongside $\Eband$, we report half-spectrum fine-cut elasticity $\Efine = E_{\{1,\dots,S/2\}}$, coarse-cut elasticity $\Ecoarse = E_{\{S/2+1,\dots,S\}}$, and fine-cut distractor flip susceptibility $\dflip$ as directional sub-diagnostics. For comparison, we compute the gradient attribution lens $E_s^{\mathrm{grad}}(x) = |\langle \nabla_{x_s} L(x), x_s\rangle|$ and its induced $\kgrad, \Fgrad, E_{\mathcal{K}}^{\mathrm{grad}}$.
+
+\subsection{Theoretical Analysis}
+\label{sec:theory}
+
+\begin{theorem}[Fixed-Focus Pareto Trade-Off vs.\ Elastic Bayes Optimality]
+\label{thm:pareto}
+Consider binary classification $y \in \{-1,+1\}$ with two orthogonal bands $x = (x_1, x_2) \in \R^d \times \R^d$ ($d \ge 2$). Under the clean distribution $\mathcal{D}_0$, $x_k = y a_k e_k + \sigma \varepsilon_k$ with unit vectors $e_k$, signal amplitudes $a_1, a_2 > 0$, and independent $\varepsilon_k \sim \mathcal{N}(0, I_d)$. Under band-1 corruption $\mathcal{D}_1$, $x_1 \sim \mathcal{N}(0, \tau^2 I_d)$ while $x_2$ remains clean; under band-2 corruption $\mathcal{D}_2$, $x_2 \sim \mathcal{N}(0, \tau^2 I_d)$ while $x_1$ remains clean ($\tau > \sigma > 0$). Then:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
+  \item Every fixed-focus linear lens $h_\theta(x) = \mathrm{sign}(\cos\theta\,\langle e_1, x_1\rangle + \sin\theta\,\langle e_2, x_2\rangle)$, $\theta \in [0,\pi/2]$, achieves exact errors
+  \begin{equation}
+    \mathcal{E}_1(\theta) = \Phi\!\left(\frac{-a_2\sin\theta}{\sqrt{\tau^2\cos^2\theta + \sigma^2\sin^2\theta}}\right),
+    \qquad
+    \mathcal{E}_2(\theta) = \Phi\!\left(\frac{-a_1\cos\theta}{\sqrt{\sigma^2\cos^2\theta + \tau^2\sin^2\theta}}\right),
+  \end{equation}
+  where $\Phi$ is the standard normal CDF, and necessarily incurs a strictly positive minimax excess risk over the per-condition Bayes optima $\mathcal{E}_1^* = \Phi(-a_2/\sigma)$ and $\mathcal{E}_2^* = \Phi(-a_1/\sigma)$:
+  \begin{equation}
+    \min_{\theta \in [0,\pi/2]} \max_{k \in \{1,2\}} \big(\mathcal{E}_k(\theta) - \mathcal{E}_k^*\big) \;>\; 0.
+  \end{equation}
+  \item Conversely, the elastic classifier $\hat{h}_{\mathrm{el}}(x) = \mathrm{sign}(w_1(x)\langle e_1, x_1\rangle + w_2(x)\langle e_2, x_2\rangle)$ with energy gate $w_k(x) = \frac{a_k}{\sigma^2}\mathbf{1}\!\left[\frac{1}{d-1}\|P_{\perp e_k} x_k\|_2^2 \le \frac{\sigma^2+\tau^2}{2}\right]$ satisfies $\mathcal{E}_k(\hat{h}_{\mathrm{el}}) \le \mathcal{E}_k^* + 2\exp(-c(\tau/\sigma)(d-1))$ simultaneously for all $k\in\{0,1,2\}$, where $c(\tau/\sigma) > 0$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Under $\mathcal{D}_1$, $\cos\theta\langle e_1, x_1\rangle + \sin\theta\langle e_2, x_2\rangle \mid y \sim \mathcal{N}(y a_2\sin\theta,\, \tau^2\cos^2\theta + \sigma^2\sin^2\theta)$, immediately yielding $\mathcal{E}_1(\theta)$, and symmetrically for $\mathcal{E}_2(\theta)$. Note that $\mathcal{E}_1(\theta)$ is strictly decreasing on $[0,\pi/2]$ from $1/2$ to $\mathcal{E}_1^*$, while $\mathcal{E}_2(\theta)$ is strictly increasing from $\mathcal{E}_2^*$ to $1/2$. Hence $\theta \mapsto \max(\mathcal{E}_1(\theta)-\mathcal{E}_1^*, \mathcal{E}_2(\theta)-\mathcal{E}_2^*)$ attains its unique minimum at the interior crossing $\theta^* \in (0,\pi/2)$ where both excesses are strictly positive. For part (2), the orthogonal band energy $V_k = \frac{1}{d-1}\|P_{\perp e_k} x_k\|_2^2$ is independent of $(y, \langle e_1,x_1\rangle, \langle e_2,x_2\rangle)$ and satisfies $(d-1)V_k / v_k \sim \chi^2_{d-1}$ with $v_k = \sigma^2$ (clean) or $\tau^2$ (corrupted). By Laurent--Massart $\chi^2$ tail bounds, the misclassification probability of the gate decays as $\exp(-c(\tau/\sigma)(d-1))$. Conditioned on the correct gate event, $\hat{h}_{\mathrm{el}}$ coincides identically with the Bayes-optimal linear discriminant for each $\mathcal{D}_k$.
+\end{proof}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig1_theory_and_concept.pdf}
+  \caption{\textbf{Theory and Interventional Mechanism.} \textbf{A.} Theorem~\ref{thm:pareto} with $a_1=1.5, a_2=1.0, \sigma=1.0, \tau=1.6, d=64$ ($n=2\times 10^5$ Monte Carlo draws; max discrepancy from analytic formula $0.0010$). Every fixed-focus lens lies on a Pareto frontier with minimax excess risk $+14.3$ pp over the per-condition Bayes optima ($\mathcal{E}_1^*=15.9\%$, $\mathcal{E}_2^*=6.7\%$), while the elastic classifier achieves $\mathcal{E}_0=3.51\%, \mathcal{E}_1=16.49\%, \mathcal{E}_2=6.99\%$. \textbf{B.} Real CIFAR-10 ResNet-18 interventional lens profiles $p_s$: under fine-cut (bands 1--2 destroyed), SET evacuates bands 1--2 ($0.08, 0.11$) and refocuses onto bands 3--4 ($0.37, 0.45$); under coarse-cut (bands 3--4 destroyed), SET evacuates bands 3--4 ($0.06, 0.06$) and concentrates on band~1 ($0.72$), whereas ERM continues reading corrupted noise in both shifts.}
+  \label{fig:theory}
+\end{figure}
+
+Figure~\ref{fig:theory}A verifies Theorem~\ref{thm:pareto} numerically: any fixed-focus lens suffers at least $+14.26$ percentage points excess risk ($\theta^*=0.773$), whereas the elastic energy-gating classifier sits within $0.6$ pp of the Bayes optimum in all three regimes simultaneously. Figure~\ref{fig:theory}B previews the exact same refocusing mechanism on real CIFAR-10 ResNet-18 models trained in Section~\ref{sec:pillar3}. The same gap extends directly to $S\ge 2$ orthogonal bands (matching our $S=4$ and $S=6$ empirical decompositions):
+
+\begin{corollary}[$S$-Band Minimax Scaling Under Arbitrary $m$-Band Corruptions]
+\label{cor:sband}
+Suppose $x=(x_1,\dots,x_S)\in(\R^d)^S$ consists of $S\ge 2$ symmetric orthogonal bands with equal per-band signal $a = A/\sqrt{S}$ (fixing total clean SNR $A/\sigma$), and let $\mathcal{D}_{\mathcal{K}}$ corrupt any subset $\mathcal{K}\subset\{1,\dots,S\}$ of size $|\mathcal{K}|=m$ ($1\le m < S$) to $\mathcal{N}(0,\tau^2 I_d)$. Then every fixed-focus linear lens $h_w(x)=\mathrm{sign}(\sum_{s=1}^S w_s\langle e_s,x_s\rangle)$ incurs minimax error across all $\binom{S}{m}$ shifts at least
+\begin{equation}
+  \min_{w\neq 0}\max_{|\mathcal{K}|=m} \mathcal{E}_{\mathcal{K}}(h_w)
+  = \Phi\!\left(\frac{-\sqrt{1-m/S}\,A}{\sqrt{\sigma^2 + \frac{m}{S-m}\tau^2}}\right)
+  \;>\; \mathcal{E}_m^* = \Phi\!\left(\frac{-\sqrt{1-m/S}\,A}{\sigma}\right),
+\end{equation}
+whereas the $S$-band elastic gating classifier simultaneously satisfies $\mathcal{E}_{\mathcal{K}}(\hat{h}_{\mathrm{el}}) \le \mathcal{E}_m^* + S\exp(-c(\tau/\sigma)(d-1))$ for all $\binom{S}{m}$ corruption subsets and the clean distribution.
+\end{corollary}
+\begin{proof}
+Replacing $w_s$ by $|w_s|$ preserves every $w_s^2$ while weakly increasing $\sum_{s\notin\mathcal{K}} w_s$, so we may restrict to $w_s \ge 0$ with $\sum_{s=1}^S w_s = 1$ by scale invariance of $\mathrm{sign}(\cdot)$. Sort $w_{(1)} \ge w_{(2)} \ge \dots \ge w_{(S)} \ge 0$ and consider the adversarial $m$-band subset $\mathcal{K}^* = \{(1),\dots,(m)\}$ destroying the $m$ largest weights. Let $u = \sum_{j=1}^m w_{(j)} \ge m/S$, so intact signal weight is $1-u = \sum_{j=m+1}^S w_{(j)} \le 1 - m/S$. If $u=1$, $\mathcal{E}_{\mathcal{K}^*}(h_w) = \Phi(0) = 1/2$, which strictly exceeds the claimed bound. For $u \in [m/S, 1)$, Cauchy--Schwarz gives $\sum_{j=1}^m w_{(j)}^2 \ge u^2/m$ and $\sum_{j=m+1}^S w_{(j)}^2 \ge (1-u)^2/(S-m)$. Hence the corrupted signal-to-noise ratio under $\mathcal{K}^*$ satisfies
+\begin{equation*}
+  \frac{a(1-u)}{\sqrt{\sigma^2\sum_{j>m} w_{(j)}^2 + \tau^2\sum_{j\le m} w_{(j)}^2}}
+  \;\le\; \frac{a}{\sqrt{\frac{\sigma^2}{S-m} + \frac{\tau^2}{m}\!\left(\frac{u}{1-u}\right)^{\!2}}}
+  \;\le\; \frac{a}{\sqrt{\frac{\sigma^2}{S-m} + \frac{\tau^2 m}{(S-m)^2}}}
+  \;=\; \frac{\sqrt{1-m/S}\,A}{\sqrt{\sigma^2 + \frac{m}{S-m}\tau^2}},
+\end{equation*}
+because $u \ge m/S \implies u/(1-u) \ge m/(S-m)$, with equality throughout if and only if $w_1=\dots=w_S=1/S$. Since $\Phi(-z)$ is strictly decreasing in $z$, $\max_{|\mathcal{K}|=m}\mathcal{E}_{\mathcal{K}}(h_w) \ge \mathcal{E}_{\mathcal{K}^*}(h_w)$ attains the exact minimax value at $w_s = 1/S$. The elastic bound follows by a union bound over the $S$ independent $\chi^2_{d-1}$ gates.
+\end{proof}
+
+\begin{proposition}[Calibration-Free and $(\sigma,\tau)$-Agnostic Relative Energy Gating]
+\label{prop:calfree}
+Theorem~\ref{thm:pareto}(2) and Corollary~\ref{cor:sband} do not require knowing the corruption variance $\tau^2$ at test time:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
+  \item \emph{Clean-calibrated ($\tau$-agnostic) gate:} Setting the threshold $\hat{\tau}_{\mathrm{gate}}^2 = \sigma^2(1+\delta)$ using only clean variance $\sigma^2$ (for any fixed $\delta > 0$) yields $\mathcal{E}_{\mathcal{K}}(\hat{h}_{\mathrm{cal}}) \le \mathcal{E}_m^* + S\exp(-c_1(\delta, \tau/\sigma)(d-1))$ simultaneously for all corruption levels satisfying $\tau^2 > \sigma^2(1+\delta)$.
+  \item \emph{Scale-free relative gate (unknown $\sigma$ and $\tau$):} Whenever $1 \le m < S$ (at least one intact band), gating each band against the per-sample minimum orthogonal energy via $w_k(x) = \mathbf{1}\big[V_k(x) \le (1+\delta_{\mathrm{rel}})\min_{1\le j\le S} V_j(x)\big]$ requires knowing neither $\sigma$ nor $\tau$, and satisfies $\mathcal{E}_{\mathcal{K}}(\hat{h}_{\mathrm{rel}}) \le \mathcal{E}_m^* + 2S\exp(-c_2(\delta_{\mathrm{rel}}, \tau/\sigma)(d-1))$ whenever $\tau^2/\sigma^2 > 1 + \delta_{\mathrm{rel}}$, with $c_1, c_2 > 0$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+For (1), under clean band $k$, $\Pr[V_k > \sigma^2(1+\delta)] \le \exp(-c_+(\delta)(d-1))$ by the Laurent--Massart upper $\chi^2_{d-1}$ tail, while under corrupted band $k$ with $\tau^2 > \sigma^2(1+\delta)$, $\Pr[V_k \le \sigma^2(1+\delta)] \le \exp(-c_-(\delta,\tau/\sigma)(d-1))$ by the lower $\chi^2_{d-1}$ tail. For (2), choose $\eta \in (0,1)$ such that $(1+\delta_{\mathrm{rel}})(1-\eta) < \frac{\tau^2}{\sigma^2}(1-\eta')$ and $(1+\delta_{\mathrm{rel}})(1-\eta) > 1+\eta$ (which exists whenever $\tau^2/\sigma^2 > 1+\delta_{\mathrm{rel}}$ by choosing $\eta>0$ sufficiently small so $(1+\delta_{\mathrm{rel}})(1-\eta)/(1+\eta) > 1$ and $<\tau^2/\sigma^2$). On the high-probability event $\mathcal{G} = \{\forall s\notin\mathcal{K}: \sigma^2(1-\eta) \le V_s \le \sigma^2(1+\eta)\} \cap \{\forall s\in\mathcal{K}: V_s \ge \tau^2(1-\eta)\}$, whose complement has probability at most $2S\exp(-c_2(d-1))$ since $S-m \ge 1$, we have $\min_j V_j \in [\sigma^2(1-\eta), \sigma^2(1+\eta)]$. Every intact band satisfies $V_s \le \sigma^2(1+\eta) < (1+\delta_{\mathrm{rel}})\sigma^2(1-\eta) \le (1+\delta_{\mathrm{rel}})\min_j V_j$, while every corrupted band satisfies $V_s \ge \tau^2(1-\eta) > (1+\delta_{\mathrm{rel}})\sigma^2(1+\eta) \ge (1+\delta_{\mathrm{rel}})\min_j V_j$ (choosing $\eta$ so $\tau^2(1-\eta)/\sigma^2(1+\eta) > 1+\delta_{\mathrm{rel}}$). Thus all $S$ gates match the oracle indicator on $\mathcal{G}$, where equal intact weights equal the Bayes linear discriminant by symmetry.
+\end{proof}
+With $A=1.8,\sigma=1.0,\tau=1.8,d=64$ ($n=2\times 10^5$ draws, Table~\ref{tab:app_cor}), half-spectrum corruption ($m=S/2$) enforces a fixed-focus minimax gap of $+16.67$ pp across all $S\in\{2,4,6,8\}$ (rising to $+20.26$ pp at $S=6, m=4$), whereas the oracle gate ($+0.27$--$+0.46$ pp), clean-calibrated $\tau$-agnostic gate ($+0.07$--$+0.13$ pp), and completely blind relative gate ($+0.00$--$+0.98$ pp) all approach the per-condition Bayes floor simultaneously. Next, we show why first-order gradient attribution fails to certify true scale elasticity.
+
+\begin{proposition}[Radial Blindness of First-Order Scale Attribution]
+\label{prop:radial}
+Let $c \in \R^{d_c}$ and $v \in \R^{d_v}$ ($d_v \ge 2$) denote orthogonal target and nuisance bands with $\|c\|_2 = \|v\|_2 = 1$, and let $E_v^{\mathrm{grad}}(c,v) = |\langle \nabla_v z(c,v), v\rangle|$ be the band gradient score of a logit margin $z$. There exists a $C^\infty$ classifier $z$ achieving $F_{\mathrm{grad}}(c,v) = E_v^{\mathrm{grad}}/(E_c^{\mathrm{grad}} + E_v^{\mathrm{grad}}) = 0$ identically on all observed inputs while its decision $\mathrm{sign}(z(c,v))$ is 100\% controlled by nuisance content $v$.
+\end{proposition}
+\begin{proof}
+Fix a unit vector $b \in \R^{d_v}$, take $\epsilon \in (0, 1/2)$, and define $z(c,v) = \epsilon\|c\|_2^2 + \phi(\|v\|_2)\langle b, v/\|v\|_2\rangle$, where $\phi \in C^\infty(\R_{\ge 0})$ equals $1$ in a neighborhood of $1$ and $0$ near $0$. On unit-norm inputs with $|\langle b, v\rangle| > \epsilon$, $\mathrm{sign}(z(c,v)) = \mathrm{sign}(\langle b, v\rangle)$, so swapping $v \mapsto -v$ flips every prediction (interventional reliance $=1$). Yet $v \mapsto \langle b, v/\|v\|_2\rangle$ is homogeneous of degree $0$ near $\|v\|_2=1$, so by Euler's theorem $\langle \nabla_v z(c,v), v\rangle = \frac{d}{dt} z(c, tv)\big|_{t=1} = 0$, whereas $\langle \nabla_c z(c,v), c\rangle = 2\epsilon > 0$, giving $F_{\mathrm{grad}} \equiv 0$.
+\end{proof}
+
+\begin{proposition}[Off-Support Indistinguishability of Gradient Focus Supervision]
+\label{prop:offsupport}
+If training observes only agreeing binary cues $(c, n) \in \{(-1,-1), (+1,+1)\}$, there exist smooth scoring functions $z_1(c,n)=c$ and $z_2(c,n) = c + (n-c)\psi(n-c)$ (with $\psi \in C^\infty$ vanishing on $[-1/2,1/2]$ and equal to $1$ for $|t|\ge 1$) that share identical values and derivatives of \emph{every} order throughout a neighborhood of the training support and along linear paths from the origin, yet disagree on every conflicting input ($z_2(c,-c)=-c$).
+\end{proposition}
+
+Propositions~\ref{prop:radial} and \ref{prop:offsupport} explain why regularizing gradient focus (\texttt{GradFocus}) can collapse gradient reliance on corrupted bands while failing to produce interventional scale elasticity or even collapsing training---a prediction confirmed in Sections~\ref{sec:pillar1} and \ref{sec:pillar3}.
+
+\subsection{Causal Scale-Elastic Interventions: Band-CE and SET}
+\label{sec:set}
+To test causally whether training under missing/corrupted spatial bands converts rigid networks into elastic ones without scale annotations $s^*(x)$, we study a family of multi-band training interventions parameterized by a consistency weight $\lambda \ge 0$. For each training image $x$, we sample a band-destruction mask $\mathcal{K}_1 \subset \{1,\dots,S\}$ from a mixture of fine-cuts ($\{1,\dots,j\}$, prob.\ $0.4$), coarse-cuts ($\{j,\dots,S\}$, prob.\ $0.4$), and random proper subsets (prob.\ $0.2$), leaving $x$ clean with probability $p_{\mathrm{clean}}=0.2$. With probability $p_{\mathrm{comp}}=0.5$, the second view uses the \textbf{complementary band mask} $\mathcal{K}_2 = \{1,\dots,S\}\setminus\mathcal{K}_1$ (so view~1 exposes only fine bands while view~2 exposes only coarse bands); otherwise $\mathcal{K}_2$ is sampled independently. Destroyed bands are replaced by energy-matched band-limited Gaussian noise with log-uniform amplitude $\gamma \sim \mathrm{LogUniform}(0.5, 2.0)$ (or zeroed with probability $0.25$). Denoting the two views $v_1, v_2$, we minimize
+\begin{equation}
+  \mathcal{L}_{\mathrm{SET}}(\lambda) = \frac{1}{2}\Big(\mathrm{CE}(f(v_1), y) + \mathrm{CE}(f(v_2), y)\Big) + \lambda\,\JS\!\big(f(v_1)\,\|\,f(v_2)\big).
+\end{equation}
+Setting $\lambda=0$ yields \textbf{Band-CE} (pure band-degraded empirical risk minimization), while $\lambda>0$ (\textbf{SET}) enforces Jensen--Shannon agreement across complementary scales. Importantly, we use \texttt{Band-CE} and \texttt{SET} as \emph{controlled causal probes} rather than claiming $\lambda>0$ is universally superior: as we verify via single-band oracle probes in Section~\ref{sec:pillar3}, when fine and coarse bands have asymmetric discriminative ceilings (as on $32\times 32$ natural images), $\lambda=0$ (\texttt{Band-CE}) preserves higher clean and corruption accuracy than $\lambda>0$ by avoiding forced agreement with low-ceiling coarse views, whereas $\lambda>0$ is beneficial when scales carry balanced discriminative signal.
+
+% ==============================================================================
+\section{Pillar 1: Controlled Multi-Architecture Discovery}
+\label{sec:pillar1}
+
+\paragraph{Experimental Design.}
+We construct \textsc{ScaleShortcut-4}, a controlled $32\times 32$ RGB 4-class benchmark over $S=4$ orthogonal radial FFT octave bands in which every band carries distinct, learnable class structure (oriented high- and mid-frequency gratings in bands 1--2, translated geometric shapes in band~3, and global signed dipoles in band~4). Every band is unit-RMS normalized per image so raw band energy never reveals $s^*(x)$. We evaluate two controlled tasks across \textbf{four distinct architecture families}---PreAct ResNet (\texttt{CNN}), Vision Transformer (\texttt{ViT}), \texttt{MLP-Mixer}, and bidirectional diagonal State Space Model (\texttt{SSM}/S4D, \citealp{gu2022s4d})---and four training regimes (\texttt{ERM}, \texttt{GradFocus}, \texttt{Band-CE} [$\lambda=0$], and \texttt{SET}), each over \textbf{5 random seeds} (160 models total):
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Task 1A (Per-Sample Varying $s^*(x)$ + Fixed-Scale Shortcut):} True class $y$ resides in a per-sample uniformly sampled band $s^*(x) \in \{2,3,4\}$ while remaining non-shortcut bands carry energy-matched noise. During training, band~1 carries a fixed-scale shortcut agreeing with $y$ with probability $0.95$. We test on ID ($p=0.95$), \textbf{OOD-Clean} (band~1 replaced by noise, testing elastic refocusing onto $s^*(x)$), and \textbf{OOD-Conflict} (band~1 carries a wrong class).
+  \item \textbf{Task 1B (Redundant Multi-Scale Signal---Empirical Mirror of Theorem~\ref{thm:pareto}):} During training, all four bands redundantly encode $y$. At test time we evaluate \texttt{finecut} (kill bands 1--2), \texttt{coarsecut} (kill bands 3--4), and single-band survival \texttt{keep0..keep3} ($s^* \in \{1,2,3,4\}$).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pillar 1 Controlled Multi-Architecture Discovery (mean $\pm$ SD across 5 seeds, 160 models total).} \emph{Left (Task 1A):} \texttt{GradFocus} inflates gradient tracking $\kgrad$ while \emph{worsening} interventional tracking $\kint$ and OOD-Clean accuracy across all four architectures; \texttt{SET} achieves the highest OOD-Clean accuracy on every architecture. \emph{Right (Task 1B):} ERM collapses into opposite fixed-focus shortcuts by architecture (ViT fails fine-cut at $38.9\%$; Mixer fails coarse-cut at $80.9\%$; SSM fails both); \texttt{SET} achieves $99.9\%$--$100.0\%$ survival and highest $\kint$ across all four architectures.}
+\label{tab:pillar1}
+\scriptsize
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccc|ccccc}
+\toprule
+& & \multicolumn{6}{c|}{\textbf{Task 1A: Variable $s^*(x)\in\{2,3,4\}$ + 95\% Fine Shortcut}} & \multicolumn{5}{c}{\textbf{Task 1B: Redundant Multi-Scale (Thm.~\ref{thm:pareto})}} \\
+Arch & Regime & ID & OOD-Clean & Conflict & $\kint$ & $\kgrad$ & $\Fint$ & FC & CC & Keep-Avg & $\kint$ & $\Fint$ \\
+\midrule
+\multirow{4}{*}{CNN}
+ & ERM       & 97.8 & 83.3$\pm$1.7 & 58.8 & .713 & .239 & .285 & 96.8 & 90.2 & 71.5$\pm$10.9 & .652 & .485 \\
+ & GradFocus & 95.5 & 71.4$\pm$7.2 &  7.2 & .456 & \textbf{.644} & .479 & 98.3 & 100.0 & 73.7$\pm$1.5 & .860 & .252 \\
+ & Band-CE   & 98.4 & 88.5$\pm$2.4 & 59.2 & .748 & .546 & .286 & 100.0 & 100.0 & 83.8$\pm$1.7 & .919 & .136 \\
+ & \textbf{SET} & 97.6 & \textbf{99.4$\pm$0.5} & 48.4 & .628 & .495 & .323 & \textbf{100.0} & \textbf{100.0} & 82.9$\pm$1.0 & \textbf{.922} & \textbf{.136} \\
+\midrule
+\multirow{4}{*}{ViT}
+ & ERM       & 94.3 & 53.4$\pm$2.8 & 12.0 & .119 & .083 & .794 & 38.9 & 100.0 & 63.4$\pm$0.9 & .349 & .678 \\
+ & GradFocus & 65.1 & 38.2$\pm$10.6 & 16.7 & .143 & \textbf{.572} & .683 & 81.8 & 98.9 & 70.9$\pm$6.6 & .636 & .427 \\
+ & Band-CE   & 95.2 & 74.6$\pm$1.9 &  5.6 & .456 & .289 & .495 & 100.0 & 100.0 & 80.9$\pm$0.7 & .847 & .235 \\
+ & \textbf{SET} & 95.2 & \textbf{76.2$\pm$1.6} &  3.8 & .452 & .334 & .484 & \textbf{99.9} & \textbf{100.0} & 80.8$\pm$0.7 & \textbf{.863} & \textbf{.223} \\
+\midrule
+\multirow{4}{*}{Mixer}
+ & ERM       & 96.6 & 78.6$\pm$2.8 & 37.5 & .578 & .256 & .453 & 99.2 & 80.9 & 62.2$\pm$2.1 & .526 & .634 \\
+ & GradFocus & 90.8 & 76.7$\pm$5.1 & 10.9 & .472 & \textbf{.594} & .467 & 100.0 & 100.0 & 78.7$\pm$1.3 & .847 & .233 \\
+ & Band-CE   & 96.8 & 91.6$\pm$1.9 & 35.4 & .638 & .579 & .342 & 100.0 & 100.0 & 86.0$\pm$1.1 & .876 & .190 \\
+ & \textbf{SET} & 96.6 & \textbf{95.5$\pm$1.7} & 28.4 & .536 & .511 & .396 & \textbf{100.0} & \textbf{100.0} & 85.7$\pm$1.4 & \textbf{.884} & \textbf{.188} \\
+\midrule
+\multirow{4}{*}{SSM}
+ & ERM       & 96.3 & 70.5$\pm$2.5 & 26.3 & .492 & .280 & .449 & 84.3 & 65.6 & 56.0$\pm$2.2 & .480 & .619 \\
+ & GradFocus & 81.3 & 51.0$\pm$13.2 & 13.0 & .253 & \textbf{.513} & .604 & 100.0 & 95.0 & 73.4$\pm$6.2 & .756 & .333 \\
+ & Band-CE   & 95.6 & 79.1$\pm$2.2 & 11.2 & .512 & .316 & .435 & 100.0 & 100.0 & 83.8$\pm$1.0 & .868 & .196 \\
+ & \textbf{SET} & 95.8 & \textbf{81.2$\pm$2.0} & 11.8 & .443 & .330 & .479 & \textbf{100.0} & \textbf{100.0} & 83.8$\pm$0.7 & \textbf{.895} & \textbf{.177} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig2_pillar1_controlled.pdf}
+  \caption{\textbf{Pillar 1 Controlled Discovery (5 seeds, 95\% bootstrap CIs).} \textbf{A.} On Task~1A, SET achieves the highest OOD-Clean accuracy on all four architectures. \textbf{B.} Direct empirical confirmation of Proposition~\ref{prop:radial}: \texttt{GradFocus} raises gradient tracking $\kgrad$ above all baselines while \emph{reducing} interventional tracking $\kint$. \textbf{C.} On Task~1B, ERM suffers severe single-band failure across architectures, which Band-CE and SET eliminate.}
+  \label{fig:pillar1}
+\end{figure}
+
+\paragraph{Key Findings (Table~\ref{tab:pillar1} and Figure~\ref{fig:pillar1}).}
+Three consistent results emerge across all five seeds:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Architecture-Dependent Fixed-Focus Collapse:} Under redundant multi-scale training (Task~1B), ERM reaches $100.0\%$ ID accuracy on every architecture yet converges onto opposing fixed scales: ViT relies predominantly on fine bands (\texttt{finecut} drops to $38.9\%$, $\kint=0.349$), MLP-Mixer relies on coarse bands (\texttt{coarsecut} drops to $80.9\%$, $\kint=0.526$), and SSM is sensitive to both ($84.3\%$ / $65.6\%$, $\kint=0.480$). On this matched-mechanism synthetic test, \texttt{Band-CE} and \texttt{SET} reach $99.9\%$--$100.0\%$ on both cuts, raise tracking gain $\kint$ to $0.847$--$0.922$, and lower $\Fint$ by $65\%$--$72\%$.
+  \item \textbf{Empirical Confirmation of Gradient--Intervention Dissociation:} On Task~1A, \texttt{GradFocus} more than doubles gradient tracking $\kgrad$ on every architecture (CNN $.239\to.644$, ViT $.083\to.572$, Mixer $.256\to.594$, SSM $.280\to.513$), yet \emph{reduces} interventional tracking $\kint$ and lowers OOD-Clean accuracy (CNN $83.3\%\to 71.4\%$, ViT $53.4\%\to 38.2\%$, SSM $70.5\%\to 51.0\%$) as well as Conflict accuracy (CNN $58.8\%\to 7.2\%$).
+  \item \textbf{Boundary Condition---Missing-Scale Shifts vs.\ Clean Cue Conflict:} On Task~1A, where all bands carry symmetric signal amplitude, \texttt{SET} ($\lambda>0$) outperforms \texttt{Band-CE} ($\lambda=0$) and achieves the highest OOD-Clean accuracy on all four architectures (CNN $99.4\pm 0.5\%$, Mixer $95.5\pm 1.7\%$, SSM $81.2\pm 2.0\%$, ViT $76.2\pm 1.6\%$), evacuating Band~1 when Band~1 is replaced by noise. Crucially, however, under \emph{clean cue conflict} (\texttt{Conflict}), where Band~1 contains an uncorrupted $95\%$-correlated contradictory feature, both \texttt{Band-CE} and \texttt{SET} fail ($3.8\%$--$59.2\%$, often below ERM). Unsupervised band interventions train competence across all scales and suppress noise-corrupted bands, but cannot identify which clean feature is spurious without conflict supervision or environment labels.
+\end{enumerate}
+
+% ==============================================================================
+\section{Pillar 2: Large-Scale Evidence Across 114 Pretrained ImageNet Models}
+\label{sec:pillar2}
+
+To test whether scale elasticity predicts real-world OOD generalization beyond in-distribution accuracy \citep{miller2021accuracy} and static shape bias \citep{geirhos2019imagenet}, we evaluate \textbf{114 pretrained ImageNet-1K classifiers} spanning two complementary cohorts using $S=6$ radial FFT octaves on $n=256$ ImageNet-V2 images:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Cohort A (Cross-Architecture \texttt{timm}, $N=85$):} Spanning 49 CNNs (ResNet-18/34/50/152, WideResNet-50, ResNeXt-50, ConvNeXt/V2 Tiny--Base, DenseNet-121/169/201, RegNet, EfficientNet, MobileNet, DLA, RepVGG, HRNet, GhostNet, StarNet, and FasterNet), 30 Vision Transformers and hybrids (ViT-Base, DeiT, DeiT3 Small--Base, Swin Tiny/Small/Base, SwinV2, MaxViT, CoAtNet, CAFormer, PVT-v2, LeViT, PiT, TinyViT, EfficientFormerV2, EfficientViT, PoolFormer, ConViT, SwiftFormer, SHViT, and VisFormer), 5 MLP-Mixers (Mixer-B16, ResMLP-12/24, gMLP), and 1 SSM-inspired MambaOut, matched to published ImageNet-1K, -V2, -R, -Sketch, and -A accuracies plus severity-5 ImageNet-C subsets (Gaussian noise, defocus blur, contrast, fog) and Geirhos cue-conflict shape bias.
+  \item \textbf{Cohort B (Fixed-Architecture ResNet-50 Zoo, $N=29$):} Identically structured ResNet-50 checkpoints trained under 29 distinct paradigms from \citet{gavrikov2024can}---standard recipes (\texttt{tv}, \texttt{tv2}, \texttt{timm a1--d}), semi-supervised (\texttt{ssl}, \texttt{swsl}), robustness augmentations (\texttt{AugMix}, \texttt{PixMix}, \texttt{DeepAugment}, \texttt{DeepAug+AugMix}, \texttt{NoisyMix}, \texttt{PRIME}), Stylized ImageNet (\texttt{SIN}), self-supervised (\texttt{MoCo-v3}, \texttt{DINO}, \texttt{SwAV}), and adversarial training ($\ell_2, \ell_\infty$)---matched to the full 19-corruption $\times$ 5-severity ImageNet-C suite and OOD benchmarks in \citet{gavrikov2024can}.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pillar 2 Partial Correlations Controlling for ImageNet-1K ID Accuracy (and ID + Geirhos Shape Bias) Across 114 Pretrained Models.} Pre-specified primary metric $\Eband$ is evaluated alongside directional sub-diagnostics ($\Efine, \dflip, C$). Stars indicate significance after \textbf{Benjamini--Hochberg FDR correction across the full $12\times 7=84$ predictor$\times$target matrix} in each cohort ($^*q_{\mathrm{FDR}}<0.05$, $^{**}q_{\mathrm{FDR}}<0.01$, $^{***}q_{\mathrm{FDR}}<0.001$; for composites IN-C / Non-Noise OOD, stars reflect two-sided $p$). ``Non-Noise'' averages all non-noise OOD shifts (Blur, Contrast/Digital, Fog/Weather, IN-R, Sketch, IN-A). Bottom rows report 1-df incremental $\Delta R^2$ of $+\Eband$ (and 3-df $+(\Efine,\Ecoarse,\Eband)$) over ID + Shape Bias.}
+\label{tab:pillar2}
+\scriptsize
+\setlength{\tabcolsep}{2.7pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc|cccccc}
+\toprule
+& \multicolumn{7}{c|}{\textbf{Cohort A: Cross-Arch \texttt{timm} ($N=85$)}} & \multicolumn{6}{c}{\textbf{Cohort B: Fixed ResNet-50 ($N=29$)}} \\
+Predictor & IN-C & Non-Noise & Noise & Blur & Contr. & IN-R & IN-A & IN-C(19) & Noise & Blur & Weath. & Digit. & IN-R \\
+\midrule
+\multicolumn{14}{l}{\textit{Partial $r$ controlling for ImageNet-1K ID accuracy (* matrix-wide BH-FDR adjusted across 84 tests)}} \\
+$\Eband$ (Primary) & $+.44^{***}$ & $+.45^{***}$ & $+.47^{***}$ & $+.39^{***}$ & $+.37^{**}$ & $+.39^{***}$ & $+.39^{***}$ & $\mathbf{+.63^{***}}$ & $\mathbf{+.68^{***}}$ & $+.45^{\dagger}$ & $+.52^{*}$ & $+.58^{*}$ & $+.05$ \\
+$\Efine$ (Sub-diag.) & $\mathbf{+.63^{***}}$ & $+.59^{***}$ & $+.63^{***}$ & $+.42^{***}$ & $\mathbf{+.57^{***}}$ & $+.38^{**}$ & $+.42^{***}$ & $-.23$ & $-.21$ & $-.44$ & $-.22$ & $-.07$ & $-.11$ \\
+$\dflip$ (Sub-diag.) & $\mathbf{-.63^{***}}$ & $\mathbf{-.69^{***}}$ & $\mathbf{-.65^{***}}$ & $-.63^{***}$ & $-.41^{***}$ & $\mathbf{-.63^{***}}$ & $\mathbf{-.67^{***}}$ & $-.23$ & $-.16$ & $-.51^{*}$ & $+.13$ & $-.20$ & $-.19$ \\
+Consist.\ $C$ & $+.35^{**}$ & $+.33^{**}$ & $+.35^{**}$ & $+.24$ & $+.31^{**}$ & $+.21$ & $+.25^{*}$ & $+.32$ & $+.21$ & $+.16$ & $+.30$ & $+.13$ & $+.06$ \\
+Shape Bias \citep{geirhos2019imagenet} & $+.51^{***}$ & $+.54^{***}$ & $+.56^{***}$ & $\mathbf{+.67^{***}}$ & $+.31^{**}$ & $+.58^{***}$ & $+.45^{***}$ & $+.83^{***}$ & $+.72^{***}$ & $+.86^{***}$ & $+.66^{**}$ & $+.89^{***}$ & $\mathbf{+.75^{***}}$ \\
+$\Efine^{\mathrm{grad}}$ (Grad.) & $-.07$ & $-.06$ & $+.03$ & $-.04$ & $-.02$ & $+.13$ & $+.01$ & $-.29$ & $-.22$ & $-.66^{**}$ & $-.03$ & $-.21$ & $-.24$ \\
+Static $\mu$ & $-.04$ & $-.05$ & $+.03$ & $+.18$ & $-.19$ & $+.07$ & $-.07$ & $+.43^{*}$ & $+.42$ & $+.80^{***}$ & $+.08$ & $+.45$ & $+.24$ \\
+Static $Z$ & $-.13$ & $-.17$ & $-.13$ & $-.09$ & $-.09$ & $-.18$ & $-.23$ & $+.23$ & $+.16$ & $+.34$ & $+.17$ & $+.20$ & $+.31$ \\
+Static $H$ & $+.05$ & $+.09$ & $+.06$ & $+.04$ & $+.03$ & $+.15$ & $+.16$ & $-.25$ & $-.20$ & $-.29$ & $-.15$ & $-.22$ & $-.31$ \\
+\midrule
+\multicolumn{14}{l}{\textit{Partial $r$ controlling for \textbf{both} ImageNet-1K ID accuracy and Geirhos Shape Bias (two-sided $p$)}} \\
+$\Eband$ (Primary) & $+.20$ & $+.18$ & $+.20$ & $-.02$ & $+.24^{*}$ & $+.07$ & $+.16$ & $\mathbf{+.52^{**}}$ & $\mathbf{+.58^{**}}$ & $+.14$ & $+.33$ & $\mathbf{+.44^{*}}$ & $\mathbf{-.46^{*}}$ \\
+$\Efine$ (Sub-diag.) & $\mathbf{+.49^{***}}$ & $+.44^{***}$ & $\mathbf{+.48^{***}}$ & $+.06$ & $\mathbf{+.50^{***}}$ & $+.10$ & $+.25^{*}$ & $-.09$ & $-.08$ & $-.51^{**}$ & $-.10$ & $+.27$ & $-.08$ \\
+$\dflip$ (Sub-diag.) & $-.45^{***}$ & $\mathbf{-.51^{***}}$ & $-.44^{***}$ & $-.32^{**}$ & $-.29^{**}$ & $\mathbf{-.40^{***}}$ & $\mathbf{-.56^{***}}$ & $+.17$ & $+.17$ & $-.39^{*}$ & $+.55^{**}$ & $+.31$ & $+.24$ \\
+\midrule
+\multicolumn{14}{l}{\textit{Hierarchical nested $F$-test: incremental $\Delta R^2$ over ID + Shape Bias (1-df $+\Eband$ vs.\ 3-df $+(\Efine,\Ecoarse,\Eband)$)}} \\
+$+\Eband$ (1-df) & $+1.0\%$ & $+0.6\%$ & $+1.2\%$ & $+0.0\%$ & $+2.5\%^{*}$ & $+0.1\%$ & $+0.9\%$ & $+4.0\%^{**}$ & $+11.3\%^{**}$ & $+0.4\%$ & $+2.7\%$ & $+1.8\%^{*}$ & $+9.1\%^{*}$ \\
+$+(\Efine,\Ecoarse,\Eband)$ & $+6.0\%^{***}$ & $+4.6\%^{***}$ & $+6.7\%^{***}$ & $+1.2\%$ & $+11.0\%^{***}$ & $+0.1\%$ & $+2.3\%$ & $+7.2\%^{**}$ & $+14.1\%^{**}$ & $+7.9\%^{**}$ & $+12.4\%^{***}$ & $+2.0\%$ & $+14.1\%^{*}$ \\
+\bottomrule
+\end{tabular}}
+\vspace{1pt}
+{\scriptsize \emph{Note:} $^{\dagger}$Target-wise BH-FDR $q=0.029$ (matrix-wide $q=0.100$). Excluding the 3 frozen-backbone SSL linear probes in Cohort~B ($N=26$) raises $\Eband \to \text{IN-C(19)}$ to $r=+0.78^{***}$ ($p=4.1\times 10^{-6}$).}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig3_pillar2_timm.pdf}
+  \caption{\textbf{Pillar 2A: Cross-Architecture ImageNet Cohort ($N=85$).} \textbf{A.} Pre-specified primary metric $\Eband$ predicts the strictly non-noise external OOD composite (Blur, Contrast, Fog, IN-R, Sketch, IN-A; partial $r=+0.45, p=1.8\times 10^{-5}$), ruling out band-noise tautology. \textbf{B.} Fine-cut distractor flip susceptibility $\dflip$ predicts ImageNet-A ($r=-0.67$, matrix BH-FDR $q<10^{-10}$). \textbf{C.} Partial-correlation heatmap controlling for IN-1K ID accuracy with stars adjusted via Benjamini--Hochberg FDR across all $12\times 7=84$ tests.}
+  \label{fig:pillar2_timm}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig4_pillar2_r50_and_basis.pdf}
+  \caption{\textbf{Pillar 2B: Fixed-Architecture ResNet-50 Zoo ($N=29$), Fair 1-df $\Delta R^2$, and Cross-Basis Invariance.} \textbf{A.} With architecture held strictly fixed, primary $\Eband$ predicts full 19-corruption ImageNet-C ($r=+0.63, p=3.5\times 10^{-4}$ across all $N=29$; $r=+0.78, p=4.1\times 10^{-6}$ excluding 3 frozen-backbone SSL linear probes), separating robust augmentation recipes (\texttt{PixMix}, \texttt{DeepAug+AugMix}, \texttt{PRIME}) from \texttt{TV-ERM}. \textbf{B.} Fair 1-df nested $F$-test comparing $+\text{Shape}$ (1 df) and $+\Eband$ (1 df) over ID accuracy, plus incremental $+\Eband$ over ID+Shape. \textbf{C.} Cross-basis invariance across 12 diverse models: $\Eband$ correlates at $r=0.933, \rho=0.944$ between FFT octaves and Haar wavelets.}
+  \label{fig:pillar2_r50}
+\end{figure}
+
+\paragraph{Key Findings (Table~\ref{tab:pillar2}, Figures~\ref{fig:pillar2_timm} and \ref{fig:pillar2_r50}).}
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Pre-Specified $\Eband$ Survives Matrix-Wide Multiple-Testing Corrections and Non-Noise Shifts ($N=85$):} Controlling for ImageNet-1K ID accuracy in Cohort~A, pre-specified $\Eband$ predicts ImageNet-C ($r=+0.44, p=2.5\times 10^{-5}$) and the \emph{strictly non-noise external OOD composite} ($r=+0.45, p=1.8\times 10^{-5}$; $+5.1\%$ 1-df $\Delta R^2$). Across all seven individual external OOD benchmarks (Noise, Blur, Contrast, Fog, IN-R, Sketch, IN-A), 7 of 7 $\Eband$ correlations survive full $84$-test matrix BH-FDR ($q_{\mathrm{FDR}}\le 0.011$), and 6 of 7 survive conservative $84$-test Holm--Bonferroni FWER ($p_{\mathrm{Holm}}\le 0.026$). Because IN-R, Sketch, IN-A, Blur, Contrast, and Fog involve rendition, artistic, natural-adversarial, and low-pass shifts rather than additive noise, this predictive power is not an artifact of band-noise probing. Directional sub-diagnostics provide sharper resolution where fine-scale shortcuts dominate cross-architecture variance: $\Efine$ ($r=+0.59, p=4.7\times 10^{-9}$ on Non-Noise OOD) and $\dflip$ ($r=-0.69, p=4.1\times 10^{-13}$ on Non-Noise OOD; $-0.67$ on IN-A, $-0.63$ on IN-R, $-0.62$ on Sketch) survive $84$-test Holm--Bonferroni across all 7 targets ($p_{\mathrm{Holm}}\le 0.021$) and retain significant incremental variance above ID + Shape Bias ($+6.0\%$ on IN-C, $p=6.1\times 10^{-5}$; $+4.6\%$ on Non-Noise OOD).
+  \item \textbf{Fixed-Architecture Validation ($N=29$) and Mechanistic Diagnosis of the $\Efine$ Subgroup Effect:} Holding the ResNet-50 architecture strictly fixed, pre-specified $\Eband$ predicts full 19-corruption ImageNet-C at $r=+0.63$ ($p=3.5\times 10^{-4}$; $+19.4\%$ 1-df $\Delta R^2$ over ID, and $+4.0\%$ 1-df $\Delta R^2$, $p=0.0057$ over ID + Shape Bias), with all four ImageNet-C families surviving target-wise BH-FDR ($q\le 0.029$; PixMix $0.538$, DeepAug+AugMix $0.503$, PRIME $0.423$ vs.\ TV-ERM $0.325$). Table~\ref{tab:pillar2} also reveals two informative boundary effects in Cohort~B. First, on stylized rendition shifts (IN-R, Sketch) within a fixed architecture, Geirhos shape bias is the dominant 1-df predictor ($r=+0.75$, $+51.9\%$ $\Delta R^2$), whereas $\Eband$ primarily governs corruption survival (adding $+9.1\%$, $p=0.0125$ on IN-R and $+13.6\%$, $p=0.0175$ on IN-A only after conditioning on Shape Bias). Second, directional $\Efine$ flips from $+0.63$ in Cohort~A to $-0.23$ ($p=0.24$, n.s.) in Cohort~B for two quantifiable reasons: (i) Cohort~B includes three frozen-backbone multi-crop self-supervised linear probes (\texttt{DINO}, \texttt{SwAV}, \texttt{MoCo-v3}) whose multi-crop pretraining yields high half-spectrum $\Efine$ (mean $0.447$) while their uncalibrated linear heads achieve low IN-C accuracy (mean $40.4\%$ vs.\ $75.1\%$ ID; excluding these 3 probes raises $\Eband \to \text{IN-C(19)}$ to $r=+0.78, p=4.1\times 10^{-6}$, and $+0.80, p=4.6\times 10^{-5}$ on the 20 supervised/augmentation models); and (ii) strong corruption augmentations (\texttt{DeepAug+AugMix}, \texttt{PRIME}, \texttt{AugMix}) already shift clean focus coarser ($\mu=3.73$--$4.10$ vs.\ $3.12$--$3.25$ for clean ERM), compressing the clean fine-band denominator in $\Efine$ while raising $\Ecoarse$ ($r=+0.59, p=0.0072$ on supervised/augmentation models). Omnidirectional $\Eband$ averages single-band evacuation symmetrically across all six octaves and therefore remains consistent across both cohorts.
+  \item \textbf{Null Results of Static and Gradient Baselines:} Across all $84$ tests in Cohort~A, zero correlations for static clean focus $\mu$, zoom variance $Z$, depth $H$, or gradient elasticity $\Efine^{\mathrm{grad}}$ survive matrix-wide BH-FDR ($q_{\mathrm{FDR}}>0.06$, $p_{\mathrm{Holm}}=1.00$ throughout).
+  \item \textbf{Cross-Basis Invariance (FFT vs.\ Haar) and Sample Convergence ($n=256$ vs.\ $1{,}000$):} Across 12 diverse \texttt{timm} models, $\Eband$ correlates at $r=0.933$ ($p=9.7\times 10^{-6}$, Spearman $\rho=0.944$) between radial FFT octaves and spatially localized Haar wavelets, whereas static clean focus $\mu$ is basis-dependent ($r=0.316, p=0.32$; Table~\ref{tab:app_basis}). Increasing the ImageNet-V2 probe set from $n=256$ to $n=1{,}000$ yields $r=0.994$ ($\mathrm{MAD}=0.008$) for $\Eband$ and $r=0.997$ for $\Efine$ (Table~\ref{tab:app_conv}).
+\end{enumerate}
+
+% ==============================================================================
+\section{Pillar 3: Causal Intervention via Scale-Elastic Training}
+\label{sec:pillar3}
+
+\paragraph{Experimental Design.}
+To test causality beyond observational correlation while separating \emph{external OOD generalization} from \emph{matched-mechanism spectral-cut verification}, we train and evaluate \textbf{89 CIFAR-10 classifiers} on natural images ($32\times 32$, $S=4$ radial FFT bands) and \textbf{36 high-resolution $224\times 224$ real ImageNet-20 classifiers} ($S=6$ radial FFT bands, Section~\ref{sec:imnet20}). Every CIFAR-10 checkpoint is evaluated on external OOD benchmarks---CIFAR-10 clean test, CIFAR-10.1, CIFAR-10.2, and all \textbf{19 corruptions $\times$ 5 severities of CIFAR-10-C} (reporting both standard 15-corruption and full 19-corruption means plus the Noise/Blur/Weather/Digital families)---alongside matched-mechanism spectral diagnostics (\texttt{finecut}, \texttt{coarsecut}, continuous band-noise deformation curves across $\gamma \in [0, 2]$, local--global consistency $C_{\mathrm{FFT}}$, and zero-shot cross-basis evaluation on orthogonal Haar wavelets $\kappa_{\mathrm{Haar}}$). Our 89-model CIFAR-10 suite comprises:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Standard WideResNet-40-2 Benchmark (100 epochs, Hendrycks AugMix protocol, 17 models):} Canonical \texttt{WideResNet-40-2} \citep{zagoruyko2016wrn} trained with cosine SGD ($\text{lr}=0.1\to 10^{-6}$, weight decay $5\times 10^{-4}$) across \texttt{ERM} (3 seeds), spatial augmentations (\texttt{Noise Aug}, \texttt{AugMix}), frequency-domain baselines (\texttt{APR-P} \citealp{chen2021apr}, \texttt{AFA} \citealp{vaish2024afa}), band interventions (\texttt{Band-CE} [$\lambda=0$], \texttt{SET} [$\lambda=2$]), and orthogonal composition (\texttt{AugMix+Band-CE}; 2 seeds each).
+  \item \textbf{PreAct ResNet-18 Comparison \& Orthogonal Composition (50 epochs, 3 seeds, 30 models):} \texttt{ERM}, \texttt{Noise Aug} ($\sigma\sim U(0,0.1)$, \citealp{yin2019fourier}), \texttt{AugMix} \citep{hendrycks2020augmix}, \texttt{APR-P} \citep{chen2021apr}, \texttt{AFA} \citep{vaish2024afa}, \texttt{GradFocus}, \texttt{Band-CE} ($\lambda=0$), \texttt{SET} ($\lambda=6, p_{\mathrm{comp}}=0.5$), \texttt{AugMix+Band-CE}, and \texttt{AugMix+SET} ($\lambda=2$).
+  \item \textbf{Single-Band Oracle Probes (50 epochs, 4 models):} PreAct ResNet-18 models trained exclusively on a single surviving band (\texttt{keep0..keep3}) to quantify the intrinsic discriminative information ceiling of each spatial scale on $32\times 32$ CIFAR-10.
+  \item \textbf{SET Mechanism \& Cross-Basis Training Ablations (50 epochs, 2 seeds, 8 models):} Independent cuts (\texttt{SET $p_c=0$}), coupling sweep (\texttt{SET $\lambda=2$}, \texttt{SET $\lambda=12$}), and \textbf{Haar-trained SET} (\texttt{SET-Haar}, trained purely with Haar wavelet cuts and evaluated zero-shot on FFT bands and CIFAR-10-C).
+  \item \textbf{Multi-Architecture Validation (60 epochs, 2 seeds, 30 models):} \texttt{ViT}, \texttt{MLP-Mixer}, and bidirectional diagonal \texttt{SSM} (S4D) across \texttt{ERM}, \texttt{Noise Aug}, \texttt{GradFocus}, \texttt{Band-CE}, and \texttt{SET}.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pillar 3 Standard WideResNet-40-2 (100ep) and PreAct ResNet-18 (50ep) Results Separating External OOD Benchmarks From Matched-Mechanism Verification (Mean $\pm$ SD).} Standalone spatial (\texttt{AugMix}, \texttt{Noise Aug}) and narrowband frequency (\texttt{AFA}) baselines achieve the highest standalone $32\times 32$ CIFAR-10-C accuracy on CNNs, yet all prior baselines remain low-tracking lenses ($\kint\le 0.138$) vulnerable to full-octave cuts (\texttt{APR-P} collapses to $11.5\%$ on fine-cut; \texttt{Noise Aug} drops coarse-cut to $32.5$--$34.5\%$). \texttt{Band-CE} ($\lambda=0$) and \texttt{SET} ($\lambda>0$) uniquely induce elastic tracking ($\kint=0.585$--$0.656$, zero-shot $\kappa_{\mathrm{Haar}}=0.273$--$0.330$), and composing \texttt{AugMix+Band-CE} surpasses both \texttt{APR-P} and \texttt{AFA} on WRN-40-2 C10-C ($83.5\%$ / $84.6\%$) while retaining full elasticity. Single-band oracles reveal asymmetric scale ceilings (\texttt{keep0} $86.5\%$ vs.\ \texttt{keep3} $43.9\%$).}
+\label{tab:pillar3_cnn}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc|ccccccc}
+\toprule
+ & \multicolumn{6}{c|}{\textbf{External OOD Benchmarks (\%)}} & \multicolumn{7}{c}{\textbf{Matched-Mechanism Verification}} \\
+\cmidrule(lr){2-7}\cmidrule(lr){8-14}
+Regime (seeds) & Clean & C10.1 & C10-C(15) & C10-C(19) & Noise & Blur & FC & CC & $\kint$ & $\kgrad$ & $\Efine$ & $C_{\mathrm{FFT}}$ & $\kappa_{\mathrm{Haar}}$ \\
+\midrule
+\multicolumn{14}{l}{\textit{Standard WideResNet-40-2 (100 epochs, Hendrycks AugMix protocol; 17 models)}} \\
+ERM (3) & 94.6$\pm$0.2 & 87.6 & 72.4$\pm$0.5 & 73.3 & 56.6 & 69.4 & 13.5$\pm$2.6 & 56.7$\pm$3.2 & .020 & $-.029$ & .328 & .356 & $-.015$ \\
+Noise Aug (2) & 93.3$\pm$0.5 & 85.5 & 85.1$\pm$0.1 & 85.6 & \textbf{91.3} & 81.8 & 29.6$\pm$0.9 & 34.5$\pm$1.0 & .074 & .063 & .416 & .311 & .098 \\
+AugMix (2) & \textbf{95.0$\pm$0.0} & \textbf{88.8} & \textbf{85.8$\pm$0.2} & \textbf{86.7} & 80.3 & \textbf{87.3} & 20.8$\pm$1.3 & 53.0$\pm$1.8 & .049 & .000 & .399 & .366 & .033 \\
+APR-P (2) & 94.2$\pm$0.0 & 86.3 & 80.6$\pm$0.2 & 80.9 & 65.4 & 83.6 & 11.5$\pm$1.4 & 84.3$\pm$0.8 & .138 & .110 & .449 & .260 & .062 \\
+AFA (2) & 94.2$\pm$0.1 & 87.4 & 82.9$\pm$0.5 & 83.3 & 83.5 & 77.4 & 27.4$\pm$0.5 & 75.8$\pm$1.0 & .131 & .072 & .459 & .377 & .085 \\
+Band-CE ($\lambda=0$, 2) & 92.7$\pm$0.3 & 84.8 & 78.5$\pm$0.4 & 80.3 & 87.1 & 76.6 & 74.1$\pm$1.3 & 91.0$\pm$0.8 & .631 & .202 & .832 & .759 & .279 \\
+SET ($\lambda=2$, 2) & 92.2$\pm$0.1 & 83.9 & 79.1$\pm$1.5 & 80.6 & 87.0 & 77.2 & \textbf{76.1$\pm$1.5} & \textbf{91.5$\pm$0.8} & .646 & .197 & \textbf{.857} & \textbf{.828} & .290 \\
+AugMix+Band-CE (2) & 93.3$\pm$0.0 & 86.2 & 83.5$\pm$0.4 & 84.6 & 88.5 & 82.8 & 74.8$\pm$0.2 & 91.2$\pm$0.7 & \textbf{.656} & \textbf{.208} & .843 & .772 & \textbf{.293} \\
+\midrule
+\multicolumn{14}{l}{\textit{PreAct ResNet-18 comparison \& orthogonal composition (50 epochs, 3 seeds; 30 models)}} \\
+ERM (3) & 93.3$\pm$0.1 & 85.9 & 70.2$\pm$0.6 & 71.2 & 53.3 & 67.5 & 13.3$\pm$1.9 & 47.9$\pm$1.4 & .002 & $-.019$ & .291 & .346 & $-.031$ \\
+Noise Aug (3) & 92.0$\pm$0.0 & 83.3 & \textbf{82.9$\pm$0.2} & 83.5 & \textbf{89.9} & 78.4 & 28.2$\pm$2.0 & 32.5$\pm$2.3 & .063 & .061 & .385 & .347 & .097 \\
+AugMix (3) & \textbf{93.7$\pm$0.1} & \textbf{87.0} & 82.6$\pm$0.2 & \textbf{83.6} & 74.1 & \textbf{84.8} & 22.0$\pm$0.9 & 46.5$\pm$2.1 & .043 & .020 & .368 & .454 & .013 \\
+APR-P (3) & 93.0$\pm$0.2 & 85.0 & 77.9$\pm$0.4 & 78.3 & 63.8 & 79.4 & 11.5$\pm$0.7 & 78.9$\pm$0.9 & .084 & .052 & .359 & .305 & .040 \\
+AFA (3) & 93.0$\pm$0.2 & 84.6 & 82.5$\pm$0.4 & 83.0 & 87.6 & 76.1 & 32.2$\pm$0.9 & 67.6$\pm$1.8 & .098 & .076 & .436 & .451 & .091 \\
+GradFocus (3) & 84.5$\pm$2.6 & 74.5 & 71.6$\pm$2.5 & 73.0 & 78.7 & 70.6 & 60.0$\pm$2.1 & 82.6$\pm$2.6 & .594 & \textbf{.551} & .764 & .709 & .270 \\
+Band-CE ($\lambda=0$, 3) & 91.8$\pm$0.3 & 84.2 & 79.5$\pm$0.4 & 81.0 & 85.9 & 79.4 & 69.9$\pm$0.5 & \textbf{89.7$\pm$0.7} & .585 & .183 & .776 & .733 & .273 \\
+SET ($\lambda=6$, 3) & 88.6$\pm$0.1 & 78.6 & 78.1$\pm$0.5 & 79.2 & 83.2 & 78.6 & 71.4$\pm$0.2 & 86.0$\pm$0.4 & .587 & .168 & .768 & .911 & .274 \\
+AugMix+Band-CE (3) & 91.8$\pm$0.3 & 84.7 & 81.7$\pm$0.7 & 82.9 & 86.8 & 81.6 & 71.4$\pm$1.4 & 89.3$\pm$1.0 & .622 & .206 & .801 & .742 & .297 \\
+AugMix+SET ($\lambda=2$, 3) & 90.7$\pm$0.2 & 82.5 & 81.6$\pm$0.3 & 82.6 & 86.1 & 81.6 & \textbf{72.8$\pm$0.8} & 89.0$\pm$0.8 & \textbf{.629} & .190 & \textbf{.810} & .824 & .330 \\
+\midrule
+\multicolumn{14}{l}{\textit{SET mechanism \& cross-basis training ablations on PreAct ResNet-18 (50 epochs, 2 seeds; 8 models)}} \\
+SET ($p_c=0$, 2) & 88.9$\pm$0.0 & 79.0 & 77.6$\pm$0.5 & 78.8 & 82.7 & 77.7 & 71.2$\pm$2.0 & 86.6$\pm$1.0 & .606 & .193 & .787 & .892 & .274 \\
+SET ($\lambda=2$, 2) & 90.6$\pm$0.1 & 81.6 & 78.6$\pm$0.3 & 80.0 & 85.2 & 78.3 & 72.1$\pm$0.4 & 88.8$\pm$0.8 & .596 & .184 & .788 & .818 & .273 \\
+SET ($\lambda=12$, 2) & 85.7$\pm$0.0 & 74.7 & 75.5$\pm$0.3 & 76.5 & 80.2 & 76.7 & 69.3$\pm$0.6 & 82.2$\pm$0.4 & .572 & .177 & .743 & \textbf{.957} & .277 \\
+SET-Haar (2) & 86.5$\pm$0.2 & 75.8 & 79.8$\pm$0.0 & 80.2 & 82.2 & 81.3 & 66.9$\pm$0.9 & 35.1$\pm$1.4 & .110 & .108 & .488 & .710 & \textbf{.668} \\
+\midrule
+\multicolumn{14}{l}{\textit{Single-band oracle information probes on PreAct ResNet-18 (1 seed each; trained only on surviving band $b$)}} \\
+Oracle \texttt{keep0} (Band 1) & 86.5 & 77.6 & 49.0 & 50.8 & 29.7 & 44.3 & 9.3 & 87.2 & .162 & $-.068$ & .177 & -- & -- \\
+Oracle \texttt{keep1} (Band 2) & 76.4 & 62.3 & 64.1 & 64.6 & 56.9 & 65.9 & 13.6 & 77.8 & .038 & .029 & .133 & -- & -- \\
+Oracle \texttt{keep2} (Band 3) & 50.3 & 40.5 & 46.8 & 47.1 & 55.9 & 44.4 & 65.3 & 13.4 & $-.037$ & $-.071$ & .070 & -- & -- \\
+Oracle \texttt{keep3} (Band 4) & 43.9 & 34.3 & 41.4 & 41.5 & 49.6 & 39.0 & 60.4 & 14.1 & $-.067$ & $-.116$ & $-.027$ & -- & -- \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pillar 3 Multi-Architecture Causal Validation Across ViT, MLP-Mixer, and SSM (60 epochs, mean $\pm$ SD across 2 seeds, 30 models).} Across all three non-convolutional families, \texttt{Band-CE} ($\lambda=0$) outperforms both ERM and Gaussian Noise Augmentation on external CIFAR-10-C (15 and 19 corruptions) while preserving clean accuracy (exceeding ERM on SSM: $86.6\%$ vs.\ $86.0\%$), lifting matched fine/coarse spectral cuts by $+36$ to $+61$ pp, and transferring zero-shot to Haar wavelets ($\kappa_{\mathrm{Haar}}=0.38$--$0.42$). Conversely, \texttt{GradFocus} fails on ViT ($27.1\%$ clean) and causes high seed variance on Mixer ($\pm 10.3\%$) while inflating $\kgrad$.}
+\label{tab:pillar3_arch}
+\scriptsize
+\setlength{\tabcolsep}{3.1pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc|cccccc}
+\toprule
+ & & \multicolumn{5}{c|}{\textbf{External OOD Benchmarks (\%)}} & \multicolumn{6}{c}{\textbf{Matched-Mechanism Verification}} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-13}
+Arch & Regime & Clean & C10-C(15) & C10-C(19) & Noise & Blur & FC & CC & $\kint$ & $\kgrad$ & $C_{\mathrm{FFT}}$ & $\kappa_{\mathrm{Haar}}$ \\
+\midrule
+\multirow{5}{*}{ViT}
+ & ERM       & \textbf{84.4$\pm$0.5} & 68.4$\pm$0.7 & 68.8 & 61.5 & 68.8 & 30.8$\pm$0.6 & 20.1$\pm$0.8 & .009 & .007 & .482 & .029 \\
+ & Noise Aug & 83.3$\pm$0.2 & 72.8$\pm$0.2 & 73.3 & \textbf{80.3} & 71.2 & 32.2$\pm$0.4 & 21.6$\pm$1.4 & .067 & .056 & .421 & .101 \\
+ & GradFocus & 27.1$\pm$4.3 & 25.8$\pm$3.7 & 25.9 & 26.9 & 27.4 & 27.2$\pm$6.7 & 24.8$\pm$3.1 & .061 & .073 & .965 & .037 \\
+ & \textbf{Band-CE} & 83.3$\pm$0.2 & \textbf{74.2$\pm$0.5} & \textbf{74.9} & 76.2 & \textbf{76.3} & \textbf{67.6$\pm$0.1} & \textbf{72.5$\pm$1.1} & .415 & \textbf{.180} & .781 & .412 \\
+ & SET ($\lambda=6$) & 77.2$\pm$0.1 & 69.6$\pm$0.4 & 70.0 & 72.5 & 72.0 & 65.3$\pm$0.1 & 69.0$\pm$0.1 & \textbf{.441} & .168 & \textbf{.934} & \textbf{.418} \\
+\midrule
+\multirow{5}{*}{Mixer}
+ & ERM       & \textbf{82.8$\pm$0.4} & 67.7$\pm$0.3 & 68.2 & 58.8 & 69.4 & 29.8$\pm$1.5 & 18.3$\pm$0.6 & $-.049$ & $-.036$ & .395 & .003 \\
+ & Noise Aug & 80.4$\pm$0.0 & 71.1$\pm$0.3 & 71.5 & \textbf{77.9} & 71.0 & 42.9$\pm$1.5 & 21.2$\pm$0.5 & .036 & .081 & .253 & .093 \\
+ & GradFocus & 72.8$\pm$10.3 & 64.7$\pm$8.5 & 65.3 & 68.5 & 66.1 & 58.0$\pm$6.2 & 61.1$\pm$10.7 & \textbf{.551} & \textbf{.677} & .802 & \textbf{.506} \\
+ & \textbf{Band-CE} & 82.7$\pm$0.6 & \textbf{73.8$\pm$0.9} & \textbf{74.5} & 75.4 & \textbf{76.2} & \textbf{66.7$\pm$1.5} & \textbf{72.0$\pm$0.6} & .400 & .156 & .765 & .384 \\
+ & SET ($\lambda=6$) & 77.6$\pm$0.8 & 69.4$\pm$0.5 & 69.9 & 71.9 & 71.7 & 65.3$\pm$0.6 & 69.4$\pm$0.1 & .419 & .142 & \textbf{.929} & .380 \\
+\midrule
+\multirow{5}{*}{SSM}
+ & ERM       & 86.0$\pm$0.5 & 71.4$\pm$0.2 & 71.9 & 65.4 & 71.8 & 32.6$\pm$2.5 & 19.6$\pm$0.1 & $-.028$ & $-.026$ & .421 & $-.016$ \\
+ & Noise Aug & 83.9$\pm$0.6 & 74.8$\pm$0.7 & 75.4 & \textbf{82.7} & 74.7 & 37.8$\pm$0.0 & 21.0$\pm$3.2 & .037 & .067 & .241 & .074 \\
+ & GradFocus & 84.2$\pm$0.1 & 75.3$\pm$0.1 & 76.0 & 79.0 & 76.1 & 66.0$\pm$1.0 & 76.1$\pm$0.5 & \textbf{.640} & \textbf{.712} & .761 & \textbf{.469} \\
+ & \textbf{Band-CE} & \textbf{86.6$\pm$0.6} & \textbf{78.8$\pm$0.4} & \textbf{79.4} & 80.6 & \textbf{80.4} & \textbf{69.1$\pm$1.6} & \textbf{80.3$\pm$0.1} & .454 & .166 & .758 & .381 \\
+ & SET ($\lambda=6$) & 81.3$\pm$0.0 & 74.1$\pm$0.1 & 74.5 & 76.7 & 75.8 & 69.0$\pm$0.1 & 75.3$\pm$1.1 & .478 & .152 & \textbf{.916} & .378 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig5_pillar3_causal_cifar.pdf}
+  \caption{\textbf{Pillar 3 Causal Intervention on CIFAR-10 / 10-C (89 Models Across 5 Architectures).} \textbf{A.} External 15-corruption CIFAR-10-C accuracy on canonical 100-epoch WideResNet-40-2 comparing spatial (\texttt{Noise Aug}, \texttt{AugMix}), frequency-domain (\texttt{AFA}, \texttt{APR-P}), and band-intervention (\texttt{Band-CE}, \texttt{SET}, \texttt{AugMix+Band-CE}) regimes. \textbf{B.} Matched-mechanism fine-cut vs.\ coarse-cut verification on WideResNet-40-2 (empirical mirror of Theorem~\ref{thm:pareto}): all spatial and frequency baselines remain restricted to fixed-focus trade-offs (\texttt{APR-P} locks onto fine phase at $11.5\%$ fine-cut / $84.3\%$ coarse-cut; \texttt{Noise Aug} trades fine-cut for a $-22.2$ pp coarse-cut drop), whereas \texttt{Band-CE} and \texttt{SET} occupy $(74\text{--}76\%, 91\text{--}92\%)$. \textbf{C.} External CIFAR-10-C(15) across all five architectures; on ViT, MLP-Mixer, and SSM, \texttt{Band-CE} ($\lambda=0$) outperforms both ERM and Noise Aug.}
+  \label{fig:pillar3}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig6_elasticity_curves_and_ablations.pdf}
+  \caption{\textbf{Continuous Deformation Curves and Mechanism / Cross-Basis Ablations (CIFAR-10 PreAct ResNet-18).} \textbf{A--B.} Mean interventional focus $\mu(\gamma)$ as fine-band (A) or coarse-band (B) noise amplitude sweeps $\gamma \in [0, 2]$ (up to $4\times$ band energy). Under coarse-band noise (B), rigid \texttt{ERM} and \texttt{Noise Aug} shift reliance toward the corrupted coarse bands ($1.76\to 2.61$ and $2.22\to 2.83$), whereas \texttt{Band-CE} and \texttt{SET} hold reliance on surviving fine bands ($\mu\approx 1.3$--$1.5$). \textbf{C.} Mechanism ablations across $\lambda\in\{0,2,6,12\}$, $p_c=0$, and Haar-trained SET (\texttt{SET-Haar}), demonstrating CIFAR-10-C transfer ($79.8\%$) and cross-basis tracking.}
+  \label{fig:curves}
+\end{figure}
+
+\paragraph{Key Findings (Tables~\ref{tab:pillar3_cnn}--\ref{tab:pillar3_arch}, Figures~\ref{fig:pillar3}--\ref{fig:curves}).}
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{External OOD Trade-Offs vs.\ Matched-Mechanism Elastic Refocusing:} Under ERM, all five architectures behave as rigid lenses ($\kint \in [-0.049, +0.020]$) that degrade severely under full-octave cuts (WRN-40-2 \texttt{FC} $13.5\%$; ViT/Mixer/SSM \texttt{CC} $18.3\%$--$20.1\%$). Comparing against both spatial and frequency-domain baselines clarifies what prior augmentations do and do not achieve. On canonical 100-epoch WideResNet-40-2, standalone \texttt{AugMix} ($85.8\%$), \texttt{Noise Aug} ($85.1\%$), and \texttt{AFA} ($82.9\%$) achieve higher standalone CIFAR-10-C(15) accuracy than standalone \texttt{Band-CE} ($78.5\%$) or \texttt{SET} ($79.1\%$). Yet all four baselines remain low-tracking fixed-focus lenses ($\kint \le 0.138$, Figure~\ref{fig:pillar3}B): \texttt{Noise Aug} lifts \texttt{FC} ($13.5\to 29.6\%$) only by dropping \texttt{CC} by $-22.2$ pp ($56.7\to 34.5\%$); \texttt{APR-P} locks onto high-frequency phase, raising \texttt{CC} to $84.3\%$ while falling to $11.5\%$ on \texttt{FC} and $65.4\%$ on Noise; and \texttt{AFA} raises single-band elasticity ($\Eband=0.482$) yet stays at $\kint=0.131$ and $27.4\%$ \texttt{FC}. By contrast, \texttt{Band-CE} and \texttt{SET} are the only interventions that simultaneously resolve both spectral cuts ($74.1$--$76.1\%$ \texttt{FC}, $91.0$--$91.5\%$ \texttt{CC}, $\kint=0.631$--$0.646$). Across all three non-convolutional architectures (ViT, Mixer, SSM; Table~\ref{tab:pillar3_arch}), standalone \texttt{Band-CE} ($\lambda=0$) outperforms both ERM and \texttt{Noise Aug} on external CIFAR-10-C(15) by $+5.9$ to $+7.4$ pp over ERM without clean-accuracy loss on Mixer ($82.7\%$ vs.\ $82.8\%$) or SSM ($86.6\%$ vs.\ $86.0\%$).
+  \item \textbf{Information-Ceiling Mechanism Behind $\lambda$ and Oracle Probes:} Comparing \texttt{Band-CE} ($\lambda=0$) against \texttt{SET} ($\lambda\in\{2,6,12\}$) explains why $\lambda=0$ generally matches or outperforms $\lambda>0$ on natural images. On PreAct ResNet-18, increasing $\lambda$ monotonically raises local--global consistency $C_{\mathrm{FFT}}$ ($0.346 \to 0.733 \to 0.818 \to 0.911 \to 0.957$) while reducing clean accuracy ($91.8\%\to 90.6\%\to 88.6\%\to 85.7\%$) and C10-C(15) ($79.5\%\to 78.6\%\to 78.1\%\to 75.5\%$); on WideResNet-40-2, mild coupling ($\lambda=2$) stays within seed variance of $\lambda=0$ ($79.1\pm 1.5\%$ vs.\ $78.5\pm 0.4\%$ C10-C(15)) while raising $C_{\mathrm{FFT}}$ ($0.759\to 0.828$) and $\Efine$ ($0.832\to 0.857$). Single-band oracle probes (Table~\ref{tab:pillar3_cnn}, bottom) identify the cause: on $32\times 32$ CIFAR-10, fine bands have substantially higher discriminative ceilings (\texttt{keep0}: $86.5\%$, \texttt{keep1}: $76.4\%$) than coarse bands (\texttt{keep2}: $50.3\%$, \texttt{keep3}: $43.9\%$). Enforcing strong symmetric JSD agreement between an $86.5\%$-ceiling fine view and a $43.9\%$-ceiling coarse view pulls confident fine predictions toward high-entropy coarse predictions, making $\lambda=0$ (\texttt{Band-CE}) or mild $\lambda\le 2$ preferable whenever band information is asymmetric.
+  \item \textbf{Noise Drift vs.\ Locked Elastic Refocusing Under Continuous Deformation ($\gamma \in [0, 2]$):} Figure~\ref{fig:curves}A--B tracks mean focus $\mu(\gamma)$ as band-limited noise energy scales up to $4\times$ clean energy ($\gamma=2$). Under progressive coarse-band noise (Panel~B), rigid \texttt{ERM} and \texttt{Noise Aug} drift toward the corrupted coarse bands ($1.76\to 2.61$ and $2.22\to 2.83$), whereas \texttt{Band-CE} and \texttt{SET} shift immediately to surviving fine bands ($\mu\approx 1.3$--$1.5$) and remain stable through $\gamma=2.0$.
+  \item \textbf{Bidirectional Cross-Basis Causal Transfer (FFT $\leftrightarrow$ Haar):} Across all five architectures, models trained exclusively with FFT octave cuts gain substantial zero-shot tracking on unseen spatially localized Haar wavelets ($\kappa_{\mathrm{Haar}}$ increases from $[-0.031, +0.029]$ under ERM to $0.273$--$0.418$, including $0.279$--$0.293$ on WRN-40-2). Conversely, \texttt{SET-Haar}---trained purely with Haar wavelet cuts---achieves $79.8\%$ on CIFAR-10-C(15) ($+9.6$ pp over ERM), $81.3\%$ on Blur ($+13.8$ pp), $66.9\%$ on unseen FFT fine-cut ($+53.6$ pp), and $\kappa_{\mathrm{Haar}}=0.668$.
+  \item \textbf{Real-Data Instability and Gradient Inflation of \texttt{GradFocus}:} Adding the gradient-focus penalty on top of band-degraded views triples $\kgrad$ on PreAct ResNet-18 ($0.183\to 0.551$) and quadruples it on Mixer ($0.156\to 0.677$) and SSM ($0.166\to 0.712$), while consistently reducing accuracy relative to \texttt{Band-CE}: $-7.3$ pp clean and $-7.9$ pp C10-C on CNN, $-9.9$ pp clean with $\pm 10.3\%$ variance on Mixer, $-3.5$ pp C10-C on SSM, and collapse to $27.1\%$ clean accuracy on ViT.
+  \item \textbf{Orthogonal Composition With Pixel Augmentations:} Composing \texttt{AugMix} with \texttt{Band-CE} confirms mechanistic orthogonality on both CNN backbones (Table~\ref{tab:pillar3_cnn}). On canonical 100-epoch WideResNet-40-2, \texttt{AugMix+Band-CE} reaches $83.5\%$ C10-C(15) / $84.6\%$ C10-C(19)---surpassing both frequency baselines \texttt{APR-P} ($80.6\%$) and \texttt{AFA} ($82.9\%$)---while improving Noise accuracy by $+8.2$ pp over standalone \texttt{AugMix} ($80.3\to 88.5\%$) and raising $\kint$ from $0.049$ to $0.656$ ($\kappa_{\mathrm{Haar}}=0.293$). On PreAct ResNet-18, \texttt{AugMix+Band-CE} lifts all four CIFAR-10-C families over \texttt{Band-CE} with zero clean loss ($91.8\%$), and \texttt{AugMix+SET} ($\lambda=2$) adds $+12.0$ pp Noise over \texttt{AugMix} with $\kint=0.629$ and $\kappa_{\mathrm{Haar}}=0.330$.
+\end{enumerate}
+
+\subsection{High-Resolution $224\times 224$ ImageNet-Scale Causal Validation ($S=6$, Official ImageNet-C)}
+\label{sec:imnet20}
+
+To bridge Pillar~2 ($224\times 224$ pretrained ImageNet correlation) and Pillar~3 (causal intervention) at identical resolution and $S=6$ octave granularity, we fine-tune exact Pillar~2 pretrained backbones---\texttt{ResNet-50} (\texttt{resnet50.a1\_in1k}) and \texttt{DeiT-Small} (\texttt{deit\_small\_patch16\_224.fb\_in1k})---on a \textbf{20-class real $224\times 224$ ImageNet benchmark} (\textsc{Imagenette} + \textsc{ImageWoof}; $18{,}494$ train / $7{,}854$ val ILSVRC-2012 photographs) across \textbf{9 regimes} (\texttt{ERM}, \texttt{Noise-FT}, \texttt{AugMix-FT}, \texttt{APR-P} \citep{chen2021apr}, \texttt{AFA} \citep{vaish2024afa}, \texttt{Band-CE} [$\lambda=0$], \texttt{SET} [$\lambda=2$], \texttt{AugMix+Band-CE}, and \texttt{AugMix+SET}) for 10 epochs over 2 seeds (\textbf{36 high-resolution models}). To eliminate any ambiguity between custom approximations and standard benchmarks, we evaluate all 36 models on the \textbf{official 15-corruption $\times$ 5-severity Hendrycks \texttt{imagecorruptions} ImageNet-C suite} (Noise: Gaussian, Shot, Impulse; Blur: Defocus, Glass, Motion, Zoom; Weather: Snow, Frost, Fog, Brightness; Digital: Contrast, Elastic, Pixelate, JPEG; stratified $400$-image validation set) alongside matched-mechanism $S=6$ spectral cuts (\texttt{FC}, \texttt{CC}), Pillar~2 lens metrics ($\Eband, \dflip, \kappa_{\mathrm{FFT}}$), and zero-shot $S=6$ Haar wavelets ($\kappa_{\mathrm{Haar}}$).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{High-Resolution $224\times 224$ Real ImageNet-20 Causal Fine-Tuning Evaluated on Official 15-Corruption Hendrycks \texttt{imagecorruptions} ImageNet-C ($S=6$ bands, mean $\pm$ SD across 2 seeds, 36 models).} \emph{Left block:} strictly external OOD benchmark (official 15-corruption mean and 4 families). \emph{Right block:} matched-mechanism lens verification (\texttt{FC}, \texttt{CC}, $\Eband, \dflip, \kappa_{\mathrm{FFT}}$, zero-shot $\kappa_{\mathrm{Haar}}$). On overall official IN-C(15), \texttt{AFA}, \texttt{APR-P} (DeiT), \texttt{Noise-FT}, and \texttt{Band-CE}/\texttt{AugMix+SET} are closely matched, while each method leaves a distinct spectral trade-off: \texttt{Noise-FT} degrades CNN Blur ($-4.1$ pp vs.\ ERM); \texttt{APR-P} leads Weather yet collapses on CNN Noise ($44.3\%$) and Fine-Cut ($41.8\%$); \texttt{AFA} raises single-band $\Eband$ yet retains low multi-band tracking ($\kappa_{\mathrm{FFT}}\le 0.161$); and band interventions achieve the highest official 4-Blur accuracy on both backbones ($75.8\%$ / $88.3\%$) while increasing $\kappa_{\mathrm{FFT}}$ by $3.2$--$3.8\times$.}
+\label{tab:pillar3_imnet20}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccc|cccccc}
+\toprule
+& & \multicolumn{6}{c|}{\textbf{External Official 15-Corr.\ Hendrycks ImageNet-C (\%)}} & \multicolumn{6}{c}{\textbf{Mechanism Verification ($S=6$ FFT \& 0-Shot Haar)}} \\
+Backbone & Regime & Clean & IN-C(15) & Noise & Blur & Weath. & Digit. & FC & CC & $\Eband$ & $\dflip$ & $\kappa_{\mathrm{FFT}}$ & $\kappa_{\mathrm{Haar}}$ \\
+\midrule
+\multirow{9}{*}{ResNet-50}
+ & ERM            & 97.3$\pm$0.1 & 65.2$\pm$1.8 & 42.1 & 69.1 & 84.0 & 59.9 & 43.2 & 57.6 & .592 & .592 & .122 & .028 \\
+ & Noise-FT       & 96.7$\pm$0.0 & 73.5$\pm$0.2 & \textbf{88.4} & 65.0 & 79.2 & \textbf{65.3} & 42.0 & 65.2 & .609 & .498 & .109 & .089 \\
+ & AugMix-FT      & \textbf{97.6$\pm$0.1} & 66.5$\pm$2.4 & 34.4 & 74.2 & 85.8 & 63.5 & 44.1 & 64.3 & .601 & .607 & .116 & .050 \\
+ & APR-P \citep{chen2021apr} & 97.3$\pm$0.1 & 68.1$\pm$1.8 & 44.3 & 71.5 & \textbf{87.6} & 63.0 & 41.8 & 82.0 & .677 & .498 & .206 & .068 \\
+ & AFA \citep{vaish2024afa}  & 97.4$\pm$0.0 & \textbf{73.7$\pm$0.4} & 73.0 & 72.7 & 84.6 & 64.5 & 55.1 & 86.3 & \textbf{.803} & .393 & .161 & .055 \\
+ & Band-CE ($\lambda=0$) & 97.1$\pm$0.1 & 73.4$\pm$1.2 & 69.7 & \textbf{75.8} & 83.0 & 64.2 & 82.0 & 96.7 & .684 & .199 & .393 & .092 \\
+ & SET ($\lambda=2$)     & 96.9$\pm$0.1 & 73.0$\pm$0.2 & 70.7 & \textbf{75.8} & 82.7 & 62.3 & 82.2 & 96.9 & .620 & .191 & .402 & .083 \\
+ & AugMix+Band-CE        & 97.1$\pm$0.2 & 71.7$\pm$0.8 & 67.2 & 74.5 & 81.5 & 62.5 & 81.6 & 97.1 & .655 & \textbf{.178} & .406 & \textbf{.101} \\
+ & AugMix+SET ($\lambda=2$) & 96.6$\pm$0.1 & 70.8$\pm$0.0 & 64.9 & 74.5 & 81.0 & 61.5 & \textbf{84.0} & \textbf{97.3} & .578 & \textbf{.178} & \textbf{.414} & .099 \\
+\midrule
+\multirow{9}{*}{DeiT-Small}
+ & ERM            & 97.5$\pm$0.1 & 84.8$\pm$1.3 & 84.2 & 77.5 & 89.8 & 87.4 & 47.3 & 44.7 & .712 & .367 & .128 & .111 \\
+ & Noise-FT       & 97.5$\pm$0.1 & 87.4$\pm$0.1 & \textbf{91.5} & 80.4 & 90.1 & 88.8 & 52.7 & 39.1 & .692 & .295 & .126 & .123 \\
+ & AugMix-FT      & 97.6$\pm$0.2 & 86.4$\pm$0.1 & 82.3 & 83.9 & 90.0 & 88.5 & 51.6 & 51.4 & .759 & .387 & .146 & .106 \\
+ & APR-P \citep{chen2021apr} & 97.6$\pm$0.1 & \textbf{87.8$\pm$0.1} & 86.2 & 83.9 & \textbf{92.8} & 87.9 & 47.5 & 71.3 & .783 & .449 & .215 & .148 \\
+ & AFA \citep{vaish2024afa}  & \textbf{97.7$\pm$0.1} & 87.7$\pm$0.3 & 89.1 & 80.6 & 91.4 & \textbf{90.1} & 61.9 & 72.7 & \textbf{.839} & .281 & .122 & .125 \\
+ & Band-CE ($\lambda=0$) & 97.5$\pm$0.1 & 87.5$\pm$0.3 & 85.7 & 87.8 & 89.8 & 86.4 & \textbf{91.8} & 96.3 & .737 & .119 & .440 & \textbf{.302} \\
+ & SET ($\lambda=2$)     & 97.5$\pm$0.1 & 87.4$\pm$0.4 & 86.3 & 88.0 & 89.6 & 85.5 & 89.6 & \textbf{96.9} & .657 & .123 & .445 & .295 \\
+ & AugMix+Band-CE        & \textbf{97.7$\pm$0.1} & 87.7$\pm$0.2 & 87.2 & 87.9 & 89.6 & 86.0 & 90.0 & 96.3 & .725 & .105 & .464 & .286 \\
+ & AugMix+SET ($\lambda=2$) & 97.5$\pm$0.2 & \textbf{87.8$\pm$0.3} & 87.6 & \textbf{88.3} & 89.1 & 86.0 & 90.8 & 96.7 & .654 & \textbf{.094} & \textbf{.479} & .298 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig8_imnet20_highres.pdf}
+  \caption{\textbf{High-Resolution $224\times 224$ ImageNet-20 Causal Validation on Official 15-Corruption Hendrycks ImageNet-C ($S=6$, 36 Models).} \textbf{A.} External official 15-corruption ImageNet-C mean accuracy across 9 regimes on ResNet-50 and DeiT-Small: \texttt{AFA}, \texttt{Noise-FT}, \texttt{APR-P} (DeiT), and \texttt{Band-CE}/\texttt{AugMix+SET} achieve closely matched overall accuracy ($73.4\%$--$73.7\%$ ResNet-50; $87.5\%$--$87.8\%$ DeiT-Small). \textbf{B.} Official 4-Blur family (Defocus, Glass, Motion, Zoom): \texttt{Noise-FT} degrades CNN Blur ($-4.1$ pp), whereas band interventions achieve the highest Blur robustness across all 9 methods on both architectures ($75.8\%$ ResNet-50; $88.3\%$ DeiT-Small). \textbf{C.} Mechanism check: multi-band tracking $\kappa_{\mathrm{FFT}}$ ($3.2$--$3.8\times$ ERM) and zero-shot Haar transfer $\kappa_{\mathrm{Haar}}$ ($2.7\times$ ERM on DeiT-Small) rise selectively under band interventions, whereas \texttt{APR-P} and \texttt{AFA} remain low-$\kappa$.}
+  \label{fig:imnet20}
+\end{figure}
+
+Table~\ref{tab:pillar3_imnet20} and Figure~\ref{fig:imnet20} clarify both the strengths and boundaries of scale-elastic interventions at real $224\times 224$ resolution:
+(1)~On the strictly external official 15-corruption ImageNet-C benchmark, \texttt{Band-CE} ($\lambda=0$, $73.4\%$ ResNet-50 / $87.5\%$ DeiT-Small) matches or exceeds \texttt{SET} ($\lambda=2$, $73.0\%$ / $87.4\%$) and closely matches top frequency baselines \texttt{AFA} ($73.7\%$ / $87.7\%$) and \texttt{APR-P} ($68.1\%$ / $87.8\%$, with \texttt{AugMix+SET} tying the top DeiT-Small mean at $87.8\%$).
+(2)~Disaggregating by corruption family exposes distinct spectral mechanisms: \texttt{Noise-FT} leads additive Noise ($88.4\%$ / $91.5\%$) at the expense of CNN Blur ($65.0\%$, $-4.1$ pp below ERM); \texttt{APR-P} leads Weather ($87.6\%$ / $92.8\%$) through global amplitude invariance yet remains vulnerable to high-frequency destruction (CNN Noise $44.3\%$, Fine-Cut $41.8\%$); \texttt{AFA} elevates single-band elasticity $\Eband$ ($0.803$ / $0.839$, reflecting its narrowband planar-wave noise) while leaving multi-band tracking low ($\kappa_{\mathrm{FFT}}=0.161$ / $0.122$); and band interventions achieve the \textbf{highest official 4-Blur accuracy across all 9 methods} on both backbones ($75.8\%$ ResNet-50, $+6.7$ pp over ERM and $+3.1$ pp over \texttt{AFA}; $88.3\%$ DeiT-Small, $+10.8$ pp over ERM and $+7.7$ pp over \texttt{AFA}) while reducing $\dflip$ by $67\%$--$74\%$ ($0.592\to 0.178$; $0.367\to 0.094$) and transferring zero-shot to $S=6$ Haar wavelets ($\kappa_{\mathrm{Haar}}=0.302$ on DeiT-Small).
+
+% ==============================================================================
+\section{Pillar 4: Cross-Modal Validation on Context-Span Elasticity in LLMs}
+\label{sec:pillar4}
+
+\paragraph{Experimental Design and Non-Tautological Distractor Stress Test.}
+To test whether our interventional lens transfers without modification to sequential reasoning, we map scale to \emph{token distance from the query} in key--value retrieval prompts of $R \in \{40, 120, 240\}$ records ($4$-digit ID $\to$ \texttt{red/blue/green/yellow}; chance $25\%$), partitioned into $S=4$ equal-length distance spans ($s=1$ recency to $s=4$ primacy; $480$ prompts per model, $2{,}400$ total across SmolLM2-135M and Qwen2.5-0.5B/1.5B/3B/7B-Instruct). Transplanting donor spans yields $p_s(x)$, $\mu(x)$, $\kappa(R)$, $F(x)=|\mu(x)-s^*(x)|$, and off-target flip susceptibility $\mathrm{dflip}_{\neg s^*}(x)=\max_{s\neq s^*}\mathrm{flip}_s(x)$. Importantly, correlating clean $p_{s^*}(x)$ with clean retrieval accuracy on the same prompt is partially tautological, since prompts where a model fails to retrieve the target naturally exhibit small output shifts when $s^*$ is swapped. To obtain a \textbf{strictly non-tautological OOD test}, we construct an external \emph{Salient Distractor Injection} benchmark: keeping the target record in span $s^*$ untouched, we inject two competing near-ID summary notes into each non-target span $s\neq s^*$. Restricting sample-level analysis strictly to prompts answered \textbf{100\% correctly on clean context} (zero variance in clean accuracy), we test whether \emph{clean} off-target reliance $1-p_{s^*}(x)$ (measured prior to distractor injection) predicts downstream failure under distractor injection.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pillar 4 Cross-Modal Context-Span Elasticity and Non-Tautological Distractor Stress Test ($480$ prompts/model; full per-$R$ breakdown in Appendix Table~\ref{tab:app_llm}).} Right columns evaluate unseen salient off-target distractor injection: ``Ret.\,$|$\,Clean$\checkmark$'' and ``AUROC($1\!-\!p_{s^*}\!\to\!\text{Fail}\,|\,\text{Clean}\checkmark$)'' are restricted strictly to clean-correct prompts (eliminating clean-accuracy tautology). Notably, Qwen2.5-3B exceeds Qwen2.5-7B on clean retrieval ($95.0\%$ vs.\ $90.0\%$) yet drops sharply under distractors ($60.0\%$ vs.\ $85.0\%$), matching 7B's sharper $R=240$ span tracking ($\kappa=.896, F=.131$ vs.\ $.831, .178$).}
+\label{tab:pillar4}
+\scriptsize
+\setlength{\tabcolsep}{3.6pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc|cccc}
+\toprule
+& \multicolumn{5}{c|}{\textbf{Clean Context-Span Lens (Pooled \& $R=240$)}} & \multicolumn{4}{c}{\textbf{External OOD Salient Distractor Injection}} \\
+Model & Clean Acc & $\kappa_{R=40}$ & $\kappa_{R=240}$ & $F_{R=240}$ & $R=240$ Acc $[s^*\!=\!1..4]$ & OOD Acc & Decoy Hit & Ret.\,$|$\,Clean$\checkmark$ & AUROC($1\!-\!p_{s^*}\!\to\!\text{Fail}\,|\,\text{Clean}\checkmark$) \\
+\midrule
+SmolLM2-135M & 25.0\% & $+.009$ & $+.037$ & .988 & $[27.5, 22.5, 20.0, 10.0]$ & 24.8\% & 23.3\% & --$^{\dagger}$ & --$^{\dagger}$ \\
+Qwen2.5-0.5B & 51.7\% & $+.408$ & $+.396$ & .669 & $[47.5, 37.5, 22.5, 40.0]$ & 33.5\% & 33.1\% & 58.1\% & $0.592^{*}$ ($p=0.013$, $n_{\mathrm{CC}}=248$) \\
+Qwen2.5-1.5B & 79.2\% & $+.813$ & $+.635$ & .437 & $[80.0, 47.5, 67.5, 57.5]$ & 46.9\% & 51.2\% & 54.2\% & $\mathbf{0.685^{***}}$ ($p=5.4\times 10^{-10}$, $n_{\mathrm{CC}}=380$) \\
+Qwen2.5-3B   & \textbf{95.0\%} & $\mathbf{+.957}$ & $+.831$ & .178 & $[95.0, 92.5, 95.0, 87.5]$ & 60.0\% & 39.4\% & 61.0\% & $\mathbf{0.710^{***}}$ ($p=3.4\times 10^{-14}$, $n_{\mathrm{CC}}=456$) \\
+Qwen2.5-7B   & 90.0\% & $+.924$ & $\mathbf{+.896}$ & \textbf{.131} & $[97.5, 92.5, 80.0, 75.0]$ & \textbf{85.0\%} & \textbf{12.7\%} & \textbf{87.7\%} & $0.565$ ($p=0.12$, ceiling $n_{\mathrm{fail}}=53$) \\
+\bottomrule
+\end{tabular}}
+\vspace{1pt}
+{\scriptsize \emph{Note:} $^{\dagger}$SmolLM2-135M performs at random chance ($25.0\%$), leaving only $3$ post-distractor flips among chance hits. Across all $60$ $(M, R, s^*)$ cells (controlling for clean accuracy), clean off-target $\mathrm{dflip}_{\neg s^*}$ predicts OOD distractor accuracy ($r=-0.29^{*}, p=0.025$).}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig7_pillar4_llm.pdf}
+  \caption{\textbf{Pillar 4: Context-Span Elasticity and Non-Tautological Distractor Robustness (135M--7B).} \textbf{A.} Clean retrieval accuracy across spans $s^*\in\{1..4\}$ at $R=240$, progressing from chance (135M) and U-shaped mid-context loss (0.5B, 1.5B) to high-accuracy retrieval (3B, 7B). \textbf{B.} Clean lens matrix $p_s(s^*)$ for Qwen2.5-7B at $R=240$ (diagonal $0.87$--$0.93$). \textbf{C.} Long-context tracking $\kappa(R=240)$, OOD distractor accuracy under unseen off-target distractor injection, and non-tautological failure AUROC restricted strictly to clean-correct prompts.}
+  \label{fig:llm}
+\end{figure}
+
+\paragraph{Key Findings (Table~\ref{tab:pillar4} and Figure~\ref{fig:llm}).}
+(1)~\textbf{Scale Emergence and Mid-Context Leakage:} Tracking gain increases from $\kappa=+0.009$ at 135M to $+0.957 / +0.924$ at 3B/7B ($R=40$). At $R=240$, U-shaped ``lost in the middle'' drops in 0.5B ($22.5\%$ at $s^*=3$) and 1.5B ($47.5\%$ at $s^*=2$) coincide directly with clean target-span reliance falling to $0.48$ while leaking onto recency ($0.17$) and primacy ($0.21$).
+(2)~\textbf{Non-Tautological Prediction of Distractor Vulnerability:} Whereas correlating clean $p_{s^*}$ with clean accuracy yields $0.85$--$0.99$ AUROC partly by construction (Appendix Table~\ref{tab:app_llm}), restricting strictly to \emph{clean-correct} prompts shows that clean off-target reliance $1-p_{s^*}(x)$ significantly predicts which prompts break when salient off-target distractors are later injected: AUROC reaches $0.685$ ($p=5.4\times 10^{-10}$, $0.720$ at $R=120$) on Qwen2.5-1.5B and $0.710$ ($p=3.4\times 10^{-14}$, $0.726$ at $R=120$) on Qwen2.5-3B. Moreover, at the model level, Qwen2.5-3B achieves higher clean accuracy than Qwen2.5-7B ($95.0\%$ vs.\ $90.0\%$), yet Qwen2.5-7B exhibits tighter long-context focus ($F_{R=240}=0.131$ vs.\ $0.178$) and retains $85.0\%$ accuracy under distractors versus $60.0\%$ for 3B ($12.7\%$ vs.\ $39.4\%$ decoy hijacking). Across all $60$ $(M, R, s^*)$ cells, clean off-target $\mathrm{dflip}_{\neg s^*}$ predicts OOD distractor accuracy controlling for clean accuracy ($r=-0.29, p=0.025$).
+
+% ==============================================================================
+\section{Discussion, Limitations, and Conclusion}
+\label{sec:discussion}
+
+\paragraph{Unifying Four Empirical Findings.}
+Our theoretical and empirical study across 404 models connects four observations across prior robustness work. First, static focus metrics ($\mu, H, Z$) do not distinguish nuisance-driven variance from purposeful evacuation of degraded bands; $\mu$ is not basis-invariant between FFT octaves and Haar wavelets ($r=0.316$), whereas pre-specified single-band elasticity $\Eband$ is both basis-invariant ($r=0.933, \rho=0.944$) and probe-convergent ($r=0.994$). Second, first-order gradient attribution measures only radial amplitude sensitivity (Proposition~\ref{prop:radial}), explaining why $\Efine^{\mathrm{grad}}$ fails across all 84 Cohort~A tests, why \texttt{GradFocus} inflates $\kgrad$ while lowering OOD accuracy in Pillar~1, and why it collapses ViT ($27.1\%$) and destabilizes Mixer/CNN in Pillar~3. Third, within the fixed-architecture ResNet-50 zoo where \citet{gavrikov2024can} questioned static perceptual biases, $\Eband$ explains $+19.4\%$ 1-df variance over ID on full 19-corruption ImageNet-C ($+4.0\%$ over ID + shape bias; $r=+0.78$ excluding frozen SSL linear probes), while also revealing a clean division of labor: shape bias dominates stylized rendition shifts (IN-R, Sketch) within a fixed architecture, whereas $\Eband$ captures corruption reallocation. Fourth, contrasting frequency-domain baselines (\texttt{APR-P}, \texttt{AFA}) with band interventions (\texttt{Band-CE}, \texttt{SET}) across both WRN-40-2 and $224\times 224$ ImageNet-20 demonstrates that \texttt{Band-CE} ($\lambda=0$) generally matches or exceeds \texttt{SET} ($\lambda>0$) when natural band ceilings are asymmetric, that narrowband/amplitude augmentations (\texttt{AFA}, \texttt{APR-P}) and \texttt{AugMix} leave multi-band tracking low ($\kint\le 0.22$), and that band interventions selectively target multi-band refocusing and high-resolution Blur survival rather than replacing pixel augmentations standalone on low-resolution images.
+
+\paragraph{Limitations.}
+(1) Scale elasticity addresses missing- and corrupted-scale shifts (Theorem~\ref{thm:pareto}, Corollary~\ref{cor:sband}, Task~1A OOD-Clean, ImageNet-C, CIFAR-10-C), but as Task~1A Conflict shows, unsupervised band interventions cannot override a clean, high-correlation contradictory shortcut without conflict supervision. (2) On low-resolution $32\times 32$ CIFAR-10 (WRN-40-2 and ResNet-18), standalone full-octave band ablation sacrifices $1.5$--$2.4$ pp clean accuracy and trails standalone \texttt{AugMix} and \texttt{AFA} on external CIFAR-10-C(15) until composed with \texttt{AugMix} (\texttt{AugMix+Band-CE}), whereas at $224\times 224$ resolution clean loss vanishes and \texttt{Band-CE}/\texttt{AugMix+SET} match top overall official ImageNet-C accuracy while leading Blur. (3) Cross-architecture Cohort~A evaluates four severity-5 ImageNet-C subsets alongside full ImageNet-R/Sketch/A/V2 (whereas Cohort~B matches all 19 ImageNet-C corruptions across all 5 severities), and scaling causal band interventions to full 1,000-class ImageNet-1K pretraining and multi-hop long-context ($>32\text{k}$) LLM training remains future work.
+
+\paragraph{Conclusion.}
+Robust generalization across distribution shifts depends not only on a classifier's average preferred scale, but on its \textbf{scale elasticity}---its ability to suppress degraded scales and reallocate reliance onto intact evidence per sample. Through an interventional scale lens, calibration-free multi-band minimax theory, multiple-testing-corrected evidence across 114 pretrained ImageNet models, causal benchmarks across 125 CIFAR-10 and official ImageNet-C $224\times 224$ models, and a non-tautological distractor stress test across five language models, we establish scale elasticity as a rigorous, measurable, and diagnostically informative axis of neural network generalization.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+% ==============================================================================
+\clearpage
+\appendix
+\section{Implementation Details and Experimental Protocols}
+\label{app:impl}
+
+\paragraph{Theorem 1 Calibration.}
+Monte Carlo verification in Figure~\ref{fig:theory}A uses $d=64$, $a_1=1.5$, $a_2=1.0$, $\sigma=1.0$, $\tau=1.6$, and $n=200{,}000$ independent samples per condition across 41 grid angles $\theta \in [0,\pi/2]$. Per-condition Bayes optima are $\mathcal{E}_0^*=3.57\%$, $\mathcal{E}_1^*=15.87\%$, $\mathcal{E}_2^*=6.68\%$; the elastic gating classifier attains $\mathcal{E}_0=3.51\%, \mathcal{E}_1=16.49\%, \mathcal{E}_2=6.99\%$; and the minimax fixed-focus linear lens ($\theta^*=0.773$) incurs $+14.26$ pp excess risk.
+
+\paragraph{Pillar 1 (ScaleShortcut-4, 160 Models).}
+Each run trains on $4{,}096$ synthetic $32\times 32$ RGB images (4 classes, $S=4$ radial FFT bands, unit-RMS normalized per band) for 25 epochs (batch size 128, OneCycleLR, AdamW for ViT/Mixer/SSM at peak lr $10^{-3}$, SGD for PreAct ResNet-18 width 32 at peak lr $0.05$) across 5 seeds ($0\dots 4$), evaluated on $1{,}024$ held-out test samples per split (ID, OOD-Clean, OOD-Conflict for Task~1A; ID, finecut, coarsecut, keep0--3 for Task~1B) with 2 independent donor permutations.
+
+\paragraph{Pillar 2 (114 Pretrained ImageNet Models).}
+All $224\times 224$ models are wrapped with their native channel normalization and evaluated on $n=256$ fixed ImageNet-V2 images using $S=6$ radial FFT octaves (plus $S=6$ orthogonal Haar wavelets on 12 diverse \texttt{timm} models), 1 donor permutation per condition across \texttt{clean}, \texttt{kill0..5}, \texttt{finecut} (kill 0--2), and \texttt{coarsecut} (kill 3--5), Geirhos 16-class cue-conflict images for shape bias, and severity-5 Gaussian noise, defocus blur, contrast, and fog for Cohort~A. All 85 \texttt{timm} and 29 ResNet-50 evaluations were audited for numerical accuracy against published ImageNet-V2 benchmarks (0 anomalies).
+
+\paragraph{Pillar 3 (89 CIFAR-10 Models + 36 Real $224\times 224$ ImageNet-20 Models).}
+On CIFAR-10, we evaluate (i) canonical WideResNet-40-2 \citep{zagoruyko2016wrn} ($2.24\text{M}$ params, SGD cosine LR $0.1\to 10^{-6}$, Nesterov momentum $0.9$, weight decay $5\times 10^{-4}$, 100 epochs, batch size 256, matching \citealp{hendrycks2020augmix}), (ii) PreAct ResNet-18 (width 32, 50 epochs, OneCycleLR peak $0.1$), and (iii) patch-size 4 ViT (dim 192, depth 6, 3 heads), MLP-Mixer (dim 192, depth 8), and bidirectional S4D SSM (dim 192, depth 6, state size 32) trained with AdamW (peak lr $10^{-3}$, weight decay $0.05$, 60 epochs, batch size 256). Frequency baselines implement pairwise Amplitude-Phase Recombination (\texttt{APR-P}, \citealp{chen2021apr}, recombining phase of $x$ with random batch-donor amplitude under matched 2-view CE) and Auxiliary Fourier-basis Augmentation (\texttt{AFA}, \citealp{vaish2024afa}, adding per-channel random 2D planar Fourier waves with exponentially sampled strength under matched 2-view CE). On real $224\times 224$ ImageNet-20 (\textsc{Imagenette} + \textsc{ImageWoof}, $18{,}494$ train / $7{,}854$ val), we fine-tune pretrained \texttt{resnet50.a1\_in1k} (AdamW peak lr $2\times 10^{-4}$) and \texttt{deit\_small\_patch16\_224.fb\_in1k} (peak lr $10^{-4}$) for 10 epochs (batch size 128, OneCycleLR, $S=6$ radial FFT octaves) and evaluate full clean val accuracy, all \textbf{15 official Hendrycks \texttt{imagecorruptions} ImageNet-C corruptions} across severities 1--5 on a stratified 400-image validation subset (20 images per class), and $S=6$ FFT + zero-shot Haar interventional lenses on 256 images.
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Corollary~\ref{cor:sband} and Proposition~\ref{prop:calfree} Numerical Verification ($A=1.8,\sigma=1.0,\tau=1.8,d=64,n=2\times 10^5$).} We compare the per-condition Bayes floor, minimax fixed-focus error (verified exact against 500 random non-uniform simplex vectors), known-$(\sigma,\tau)$ oracle gate, $\tau$-agnostic clean-calibrated gate (\texttt{CleanCal}, calibrated on 512 clean samples), and $(\sigma,\tau)$-agnostic per-sample relative minimum-band gate (\texttt{BlindRel}).}
+\label{tab:app_cor}
+\scriptsize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{ccccccc|ccccccc}
+\toprule
+\multicolumn{7}{c|}{\textbf{Half-Spectrum Corruption ($m=S/2$)}} & \multicolumn{7}{c}{\textbf{$S=6$ Corruption Fraction Sweep ($m=1\dots 5$)}} \\
+$S$ & $m$ & Bayes & Fixed & Oracle & CleanCal & BlindRel & $S$ & $m$ & Bayes & Fixed & Oracle & CleanCal & BlindRel \\
+\midrule
+2 & 1 & 10.15 & 26.82 & 10.50 & 10.29 & 11.14 & 6 & 1 &  5.02 & 10.03 &  5.15 &  5.08 &  5.04 \\
+4 & 2 & 10.15 & 26.82 & 10.52 & 10.23 & 10.55 & 6 & 2 &  7.08 & 18.19 &  7.33 &  7.14 &  7.16 \\
+6 & 3 & 10.15 & 26.82 & 10.61 & 10.24 & 10.44 & 6 & 3 & 10.15 & 26.82 & 10.61 & 10.24 & 10.44 \\
+8 & 4 & 10.15 & 26.82 & 10.43 & 10.02 & 10.16 & 6 & 4 & 14.93 & 35.20 & 15.54 & 15.05 & 15.92 \\
+  &   &       &       &       &       &       & 6 & 5 & 23.12 & 42.97 & 24.08 & 23.28 & 27.67 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Pillar 4 (Five LLMs, 2,400 Prompts).}
+Prompts follow an identical deterministic RNG seed ($R\cdot 10^5 + s^*\cdot 10^3 + k$) across SmolLM2-135M-Instruct, Qwen2.5-0.5B-Instruct, Qwen2.5-1.5B-Instruct, Qwen2.5-3B-Instruct, and Qwen2.5-7B-Instruct. Next-token softmax probabilities are extracted over the four single-token color options (\texttt{" red"}, \texttt{" blue"}, \texttt{" green"}, \texttt{" yellow"}) using \texttt{bfloat16} precision without sampling noise.
+
+\clearpage
+\section{Supplementary Pillar 2 Statistical Verification}
+\label{app:p2}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Bootstrap 95\% Confidence Intervals (2,000 resamples), Multiple-Testing Adjusted $q_{\mathrm{FDR}}$ / $p_{\mathrm{Holm}}$ (84-test matrix), and Leave-One-Out $\Delta R^2_{\mathrm{LOO}}$ for Pillar 2.} Both primary pre-specified $\Eband$ and directional sub-diagnostics ($\Efine, \dflip$) exhibit bootstrap CIs bounded well away from zero and positive out-of-sample $\Delta R^2_{\mathrm{LOO}}$.}
+\label{tab:app_ci}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccc|llcccc}
+\toprule
+\multicolumn{6}{c|}{\textbf{Cohort A: Cross-Arch \texttt{timm} ($N=85$, ID-controlled)}} & \multicolumn{6}{c}{\textbf{Cohort B: Fixed ResNet-50 ($N=29$, ID-controlled)}} \\
+Predictor & Target & Partial $r$ & 95\% Boot.\ CI & $p$ / $q_{\mathrm{FDR}}$ & $\Delta R^2_{\mathrm{LOO}}$ & Predictor & Target & Partial $r$ & 95\% Boot.\ CI & $p$ / $q_{\mathrm{FDR}}$ & $\Delta R^2_{\mathrm{LOO}}$ \\
+\midrule
+$\Eband$ & IN-C & $+.442$ & $[+.280, +.587]$ & $2.5\times 10^{-5}$ / -- & $+6.42\%^{\ddagger}$ & $\Eband$ & IN-C(19) & $+.628$ & $[+.284, +.832]$ & $3.5\times 10^{-4}$ / -- & $+19.31\%^{\ddagger}$ \\
+$\Eband$ & Non-Noise & $+.449$ & $[+.281, +.590]$ & $1.8\times 10^{-5}$ / -- & $+5.25\%^{\ddagger}$ & $\Eband$ & Noise & $+.682$ & $[+.485, +.853]$ & $6.4\times 10^{-5}$ / $7.6\times 10^{-4}$ & $+12.57\%^{\S}$ \\
+$\Eband$ & IN-R & $+.392$ & $[+.173, +.569]$ & $2.3\times 10^{-4}$ / $6.5\times 10^{-4}$ & $+2.55\%^{\ddagger}$ & $\Eband$ & Weather & $+.518$ & $[+.152, +.795]$ & $.0048$ / $.036$ & $+13.31\%^{\ddagger}$ \\
+$\Efine$ & IN-C & $+.627$ & $[+.476, +.734]$ & $1.7\times 10^{-10}$ / -- & $+5.22\%^{\P}$ & $\Eband$ & Digital & $+.576$ & $[+.318, +.810]$ & $.0013$ / $.011$ & $+12.16\%^{\ddagger}$ \\
+$\dflip$ & Non-Noise & $-.689$ & $[-.786, -.546]$ & $4.1\times 10^{-13}$ / -- & $+2.62\%^{\P}$ & $\Eband$ & Excl.\ SSL (26) & $+.781$ & $[+.588, +.896]$ & $4.1\times 10^{-6}$ / -- & -- \\
+$\dflip$ & IN-A & $-.674$ & $[-.778, -.543]$ & $2.1\times 10^{-12}$ / $1.4\times 10^{-10}$ & $+6.13\%^{\ddagger}$ & Shape Bias & IN-C(19) & $+.832$ & $[+.675, +.937]$ & $4.0\times 10^{-8}$ / -- & -- \\
+$\Efine^{\mathrm{grad}}$ & IN-C & $-.073$ & $[-.321, +.151]$ & $.510$ / -- & -- & $\Efine^{\mathrm{grad}}$ & IN-C(19) & $-.287$ & $[-.721, +.188]$ & $.139$ / -- & -- \\
+\bottomrule
+\end{tabular}}
+\vspace{1pt}
+{\scriptsize \emph{Note:} $\Delta R^2_{\mathrm{LOO}}$ denotes exact QR leave-one-out cross-validated gain of $^{\ddagger}1\text{-df }+\Eband$ over ID, $^{\S}1\text{-df }+\Eband$ over ID+Shape ($+2.98\%$ on IN-C(19)), and $^{\P}3\text{-df }+(\Efine,\Ecoarse,\Eband)$ over ID+Shape.}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Cross-Basis Invariance Between Radial FFT Octaves ($S=6$) and Orthogonal Haar Wavelets ($S=6$) Across 12 Diverse Pretrained \texttt{timm} Models.} Single-band elasticity $\Eband$ is highly invariant to the orthogonal scale basis, whereas static clean focus $\mu$ is basis-dependent.}
+\label{tab:app_basis}
+\scriptsize
+\begin{tabular}{lcccc}
+\toprule
+Metric & Pearson $r$ & Pearson $p$ & Spearman $\rho$ & Spearman $p$ \\
+\midrule
+$\Eband$ (single-band elasticity, ours) & \textbf{0.933} & $\mathbf{9.7\times 10^{-6}}$ & \textbf{0.944} & $\mathbf{3.9\times 10^{-6}}$ \\
+$\Efine$ (fine-cut elasticity, ours) & 0.770 & 0.0034 & 0.727 & 0.0074 \\
+$C$ (local--global consistency, ours) & 0.473 & 0.120 & 0.420 & 0.175 \\
+$\Ecoarse$ (coarse-cut elasticity, ours) & 0.470 & 0.123 & 0.434 & 0.159 \\
+Static clean focus $\mu$ (baseline) & 0.316 & 0.317 & 0.203 & 0.527 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Sample-Size Convergence Audit ($n=256$ vs.\ $n=1{,}000$ ImageNet-V2 Samples) Across 12 Diverse Pretrained Models} (ResNet-18/34/50, ConvNeXt/V2-Tiny, DeiT/DeiT3-Small, Swin/SwinV2-Tiny, CoAtNet-0, CAFormer-S18, ResMLP-24). All primary elasticity metrics converge tightly by $n=256$.}
+\label{tab:app_conv}
+\scriptsize
+\begin{tabular}{lcccc}
+\toprule
+Metric & Pearson $r$ & Pearson $p$ & Spearman $\rho$ & Mean Abs.\ Diff.\ (MAD) \\
+\midrule
+$\Efine$ (fine-cut elasticity) & \textbf{0.9973} & $1.2\times 10^{-12}$ & 0.9860 & 0.0201 \\
+$C$ (local--global consistency) & \textbf{0.9960} & $8.3\times 10^{-12}$ & \textbf{1.0000} & 0.0073 \\
+$\Eband$ (single-band elasticity) & \textbf{0.9939} & $6.3\times 10^{-11}$ & 0.9720 & 0.0081 \\
+Static clean focus $\mu$ & 0.9859 & $4.3\times 10^{-9}$ & 0.9720 & 0.0178 \\
+$\Ecoarse$ (coarse-cut elasticity) & 0.9655 & $3.6\times 10^{-7}$ & 0.9301 & 0.0109 \\
+Clean V2 top-1 accuracy (\%) & 0.9771 & $4.7\times 10^{-8}$ & 0.9630 & 0.71 pp \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\section{Supplementary Pillar 3 CIFAR-10-C Family Breakdown}
+\label{app:p3}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Complete CIFAR-10-C Four-Family Breakdown (Noise, Blur, Weather, Digital) and CIFAR-10.1 / 10.2 Transfer Across All Five Architectures (89 Models).}}
+\label{tab:app_p3}
+\scriptsize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{llcccccccc}
+\toprule
+Arch & Regime & Clean & C10.1 & C10.2 & Noise & Blur & Weather & Digital & C10-C(19) \\
+\midrule
+\multirow{8}{*}{WRN-40-2}
+ & ERM & 94.6 & 87.6 & 83.0 & 56.6 & 69.4 & 81.6 & 82.3 & 73.3 \\
+ & Noise Aug & 93.3 & 85.5 & 81.9 & \textbf{91.3} & 81.8 & 85.2 & 85.3 & 85.6 \\
+ & AugMix & \textbf{95.0} & \textbf{88.8} & \textbf{84.2} & 80.3 & \textbf{87.3} & \textbf{89.0} & \textbf{89.0} & \textbf{86.7} \\
+ & APR-P & 94.2 & 86.3 & 82.3 & 65.4 & 83.6 & 84.8 & 86.4 & 80.9 \\
+ & AFA & 94.2 & 87.4 & 82.7 & 83.5 & 77.4 & 85.8 & 86.4 & 83.3 \\
+ & Band-CE ($\lambda=0$) & 92.7 & 84.8 & 79.6 & 87.1 & 76.6 & 78.0 & 80.3 & 80.3 \\
+ & SET ($\lambda=2$) & 92.2 & 83.9 & 79.1 & 87.0 & 77.2 & 78.6 & 80.6 & 80.6 \\
+ & AugMix+Band-CE & 93.3 & 86.2 & 81.2 & 88.5 & 82.8 & 83.1 & 84.5 & 84.6 \\
+\midrule
+\multirow{10}{*}{PreAct-RN18}
+ & ERM & 93.3 & 85.9 & 80.8 & 53.3 & 67.5 & 79.3 & 80.7 & 71.2 \\
+ & Noise Aug & 92.0 & 83.3 & 79.5 & \textbf{89.9} & 78.4 & 83.3 & 83.5 & 83.5 \\
+ & AugMix & \textbf{93.7} & \textbf{87.0} & \textbf{81.6} & 74.1 & \textbf{84.8} & \textbf{86.5} & \textbf{87.0} & \textbf{83.6} \\
+ & APR-P & 93.0 & 85.0 & 80.7 & 63.8 & 79.4 & 81.8 & 84.7 & 78.3 \\
+ & AFA & 93.0 & 84.6 & 80.4 & 87.6 & 76.1 & 84.1 & 84.8 & 83.0 \\
+ & Band-CE ($\lambda=0$) & 91.8 & 84.2 & 79.8 & 85.9 & 79.4 & 78.4 & 80.8 & 81.0 \\
+ & SET ($\lambda=2$) & 90.6 & 81.6 & 77.8 & 85.2 & 78.3 & 77.0 & 80.0 & 80.0 \\
+ & AugMix+Band-CE & 91.8 & 84.7 & 79.6 & 86.8 & 81.6 & 80.7 & 82.9 & 82.9 \\
+ & AugMix+SET ($\lambda=2$) & 90.7 & 82.5 & 78.6 & 86.1 & 81.6 & 80.0 & 83.0 & 82.6 \\
+ & SET-Haar & 86.5 & 75.8 & 70.5 & 82.2 & 81.3 & 77.7 & 79.6 & 80.2 \\
+\midrule
+\multirow{3}{*}{ViT}
+ & ERM & \textbf{84.4} & \textbf{71.0} & 67.4 & 61.5 & 68.8 & 70.8 & 72.4 & 68.8 \\
+ & Noise Aug & 83.3 & 70.3 & 67.2 & \textbf{80.3} & 71.2 & 70.9 & 71.9 & 73.3 \\
+ & Band-CE ($\lambda=0$) & 83.3 & 69.6 & \textbf{67.9} & 76.2 & \textbf{76.3} & \textbf{72.9} & \textbf{74.2} & \textbf{74.9} \\
+\midrule
+\multirow{3}{*}{Mixer}
+ & ERM & \textbf{82.8} & 68.8 & 65.3 & 58.8 & 69.4 & 70.1 & 72.2 & 68.2 \\
+ & Noise Aug & 80.4 & 66.3 & 63.6 & \textbf{77.9} & 71.0 & 68.4 & 69.7 & 71.5 \\
+ & Band-CE ($\lambda=0$) & 82.7 & \textbf{69.8} & \textbf{66.6} & 75.4 & \textbf{76.2} & \textbf{72.1} & \textbf{74.0} & \textbf{74.5} \\
+\midrule
+\multirow{3}{*}{SSM}
+ & ERM & 86.0 & 73.7 & 71.0 & 65.4 & 71.8 & 73.7 & 75.2 & 71.9 \\
+ & Noise Aug & 83.9 & 70.6 & 68.4 & \textbf{82.7} & 74.7 & 72.1 & 73.3 & 75.4 \\
+ & Band-CE ($\lambda=0$) & \textbf{86.6} & \textbf{75.1} & \textbf{71.6} & 80.6 & \textbf{80.4} & \textbf{77.6} & \textbf{78.8} & \textbf{79.4} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Detailed Per-Length LLM Context-Span Results}
+\label{app:p4}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Complete Per-Length ($R\in\{40,120,240\}$) Context-Span Retrieval and Salient Distractor Stress-Test Breakdown Across Five Language Models ($480$ prompts per model, $2{,}400$ total).} Notice that ``Clean AUROC($p_{s^*}\!\to\!\text{Succ}$)'' evaluates clean $p_{s^*}$ against clean retrieval on the same prompt (partially tautological consistency check), whereas ``Non-Taut.\ AUROC($1\!-\!p_{s^*}\!\to\!\text{Fail}\,|\,\text{Clean}\checkmark$)'' restricts strictly to clean-correct prompts and predicts unseen off-target distractor failure.}
+\label{tab:app_llm}
+\scriptsize
+\setlength{\tabcolsep}{3.3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc|ccc}
+\toprule
+Model & $R$ & Clean Acc & $\kappa$ & $F$ & $p_{s^*}$ & Clean AUROC($p_{s^*}\!\to\!\text{Succ}$) & OOD Dist.\ Acc & Ret.\,$|$\,Clean$\checkmark$ & Non-Taut.\ AUROC($1\!-\!p_{s^*}\!\to\!\text{Fail}\,|\,\text{Clean}\checkmark$) \\
+\midrule
+\multirow{3}{*}{SmolLM2-135M}
+ &  40 & 25.0\% & $+.009$ & .999 & .255 & .481 & 24.4\% & 92.5\% & .505 (chance) \\
+ & 120 & 30.0\% & $+.021$ & .991 & .254 & .548 & 30.0\% & 100.0\% & -- \\
+ & 240 & 20.0\% & $+.037$ & .988 & .270 & .573 & 20.0\% & 100.0\% & -- \\
+\midrule
+\multirow{3}{*}{Qwen2.5-0.5B}
+ &  40 & 63.7\% & $+.408$ & .656 & .530 & .758 & 36.2\% & 52.9\% & $.623^{*}$ ($p=.033$) \\
+ & 120 & 54.4\% & $+.407$ & .656 & .471 & .652 & 37.5\% & 59.8\% & $.529$ ($p=.650$) \\
+ & 240 & 36.9\% & $+.396$ & .669 & .475 & .677 & 26.9\% & 64.4\% & $.652$ ($p=.056$) \\
+\midrule
+\multirow{3}{*}{Qwen2.5-1.5B}
+ &  40 & 88.8\% & $+.813$ & .222 & .835 & .909 & 59.4\% & 62.0\% & $.636^{**}$ ($p=.0068$) \\
+ & 120 & 85.6\% & $+.818$ & .235 & .772 & .845 & 48.8\% & 52.6\% & $\mathbf{.720^{***}}$ ($p=9.3\times 10^{-6}$) \\
+ & 240 & 63.1\% & $+.635$ & .437 & .633 & .804 & 32.5\% & 45.5\% & $\mathbf{.709^{***}}$ ($p=3.1\times 10^{-4}$) \\
+\midrule
+\multirow{3}{*}{Qwen2.5-3B}
+ &  40 & \textbf{96.9\%} & $\mathbf{+.957}$ & \textbf{.061} & \textbf{.954} & .985 & 77.5\% & 77.4\% & $.545$ ($p=.422$) \\
+ & 120 & \textbf{95.6\%} & $\mathbf{+.925}$ & \textbf{.095} & \textbf{.930} & \textbf{.976} & 55.0\% & 56.2\% & $\mathbf{.726^{***}}$ ($p=1.8\times 10^{-6}$) \\
+ & 240 & \textbf{92.5\%} & $+.831$ & .178 & .883 & .849 & 47.5\% & 48.6\% & $\mathbf{.696^{***}}$ ($p=4.1\times 10^{-5}$) \\
+\midrule
+\multirow{3}{*}{Qwen2.5-7B}
+ &  40 & 93.1\% & $+.924$ & .134 & .911 & \textbf{.990} & 86.2\% & 86.6\% & $.615$ ($p=.100$) \\
+ & 120 & 90.6\% & $\mathbf{+.925}$ & .125 & .899 & .901 & \textbf{86.9\%} & \textbf{89.0\%} & $.602$ ($p=.184$) \\
+ & 240 & 86.2\% & $\mathbf{+.896}$ & \textbf{.131} & \textbf{.905} & \textbf{.858} & \textbf{81.9\%} & \textbf{87.7\%} & $.502$ ($p=.979$) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\end{document}
